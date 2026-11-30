@@ -21,6 +21,8 @@ export class ComponentsService {
       .addOrderBy('component.manufacturer', 'ASC')
       .addOrderBy('component.model', 'ASC');
 
+    if (!filters.includeArchived) query.andWhere('component.isArchived = :archived', { archived: false });
+
     if (filters.categoryId) query.andWhere('component.categoryId = :categoryId', { categoryId: filters.categoryId });
     if (filters.search?.trim()) {
       query.andWhere('(component.model LIKE :search OR component.manufacturer LIKE :search OR component.description LIKE :search)',
@@ -29,7 +31,7 @@ export class ComponentsService {
     if (filters.manufacturer?.trim()) query.andWhere('component.manufacturer LIKE :manufacturer', { manufacturer: `%${filters.manufacturer.trim()}%` });
     if (filters.minPrice !== undefined) query.andWhere('component.price >= :minPrice', { minPrice: filters.minPrice });
     if (filters.maxPrice !== undefined) query.andWhere('component.price <= :maxPrice', { maxPrice: filters.maxPrice });
-    return query.take(200).getMany();
+    return query.getMany();
   }
 
   async findOne(id: string): Promise<Component> {

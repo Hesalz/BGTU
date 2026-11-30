@@ -8,14 +8,18 @@ import { CheckCompatibilityDto } from './dto/check-compatibility.dto';
 import { CompatibilityService } from './compatibility.service';
 import { CatalogDataImportService } from './catalog-data-import.service';
 import { ImportCatalogDataDto } from './dto/import-catalog-data.dto';
-import { OnlinerCatalogService } from './onliner-catalog.service';
 import { IcecatImagesService } from './icecat-images.service';
+import { OnlinerDirectImportService } from './onliner-direct-import.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { AdminGuard } from '../auth/roles.guard';
 
 @Controller('components')
 export class ComponentsController {
-  constructor(private readonly componentsService: ComponentsService, private readonly compatibilityService: CompatibilityService, private readonly catalogDataImport: CatalogDataImportService, private readonly onlinerCatalog: OnlinerCatalogService, private readonly icecatImages: IcecatImagesService) {}
+  private enrichmentStage: 'icecat' = 'icecat';
+  private enrichmentRunning = false;
+  private enrichmentCancelRequested = false;
+
+  constructor(private readonly componentsService: ComponentsService, private readonly compatibilityService: CompatibilityService, private readonly catalogDataImport: CatalogDataImportService, private readonly onlinerDirectImport: OnlinerDirectImportService, private readonly icecatImages: IcecatImagesService) {}
 
   @Get()
   findAll(@Query() filters: QueryComponentsDto) {
@@ -41,11 +45,22 @@ export class ComponentsController {
     return this.catalogDataImport.importFile(file, source);
   }
 
-  @Post('import/onliner')
+  @Post('import/onliner-catalog')
   @UseGuards(JwtAuthGuard, AdminGuard)
-  importOnliner() {
-    return this.onlinerCatalog.enrichCatalog();
+  importOnlinerCatalog() { return this.onlinerDirectImport.importCatalog(); }
+
+  @Get('import/onliner-catalog/status')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  onlinerCatalogImportStatus() { return this.onlinerDirectImport.getProgress(); }
+
+  @Post('import/onliner-catalog/cancel')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  cancelOnlinerCatalogImport() {
+    if (!this.onlinerDirectImport.getProgress().running) return { cancelled: false, message: 'Импорт не запущен.' };
+    this.onlinerDirectImport.cancel();
+    return { cancelled: true };
   }
+
 
   @Post('import/icecat-images')
   @UseGuards(JwtAuthGuard, AdminGuard)
@@ -53,23 +68,43 @@ export class ComponentsController {
     return this.icecatImages.enrichImages();
   }
 
+  @Get('import/icecat-images/status')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  icecatStatus() { return this.icecatImages.getProgress(); }
+
+  @Get('import/catalog-enrichment/status')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  catalogEnrichmentStatus() {
+    const progress = this.icecatImages.getProgress();
+    return { ...progress, running: this.enrichmentRunning, stage: this.enrichmentStage };
+  }
+
   @Post('import/catalog-enrichment')
   @UseGuards(JwtAuthGuard, AdminGuard)
   async enrichCatalog() {
-    // A missing Icecat account must not prevent the independent Onliner price refresh.
-    let icecat: { updated: number; skipped: number; failed: number; error?: string };
+    this.enrichmentRunning = true;
+    this.enrichmentCancelRequested = false;
+    this.enrichmentStage = 'icecat';
     try {
-      icecat = await this.icecatImages.enrichImages();
-    } catch (error) {
-      icecat = {
-        updated: 0,
-        skipped: 0,
-        failed: 0,
-        error: error instanceof Error ? error.message : String(error),
-      };
+      let icecat: { updated: number; skipped: number; failed: number; error?: string };
+      try {
+        icecat = await this.icecatImages.enrichImages();
+      } catch (error) {
+        icecat = { updated: 0, skipped: 0, failed: 0, error: error instanceof Error ? error.message : String(error) };
+      }
+      return { icecat, cancelled: this.enrichmentCancelRequested };
+    } finally {
+      this.enrichmentRunning = false;
     }
-    const onliner = await this.onlinerCatalog.enrichCatalog();
-    return { onliner, icecat };
+  }
+
+  @Post('import/catalog-enrichment/cancel')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  cancelCatalogEnrichment() {
+    if (!this.enrichmentRunning) return { cancelled: false, message: 'Импорт не запущен.' };
+    this.enrichmentCancelRequested = true;
+    this.icecatImages.cancel();
+    return { cancelled: true };
   }
 
   @Get(':id')

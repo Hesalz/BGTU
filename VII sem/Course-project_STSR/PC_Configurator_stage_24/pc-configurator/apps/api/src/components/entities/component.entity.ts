@@ -74,6 +74,9 @@ export class Component {
   @Column({ type: 'nvarchar', length: 120, nullable: true, name: 'image_source' })
   imageSource: string | null;
 
+  @Column({ type: 'bit', name: 'is_archived', default: false })
+  isArchived: boolean;
+
   @CreateDateColumn({ name: 'created_at', type: 'datetime2' })
   createdAt: Date;
 

@@ -11,13 +11,13 @@ import { OpenDbImportController } from './opendb/opendb-import.controller';
 import { OpenDbImportService } from './opendb/opendb-import.service';
 import { CompatibilityService } from './compatibility.service';
 import { CatalogDataImportService } from './catalog-data-import.service';
-import { OnlinerCatalogService } from './onliner-catalog.service';
 import { IcecatImagesService } from './icecat-images.service';
+import { OnlinerDirectImportService } from './onliner-direct-import.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Component, Category]), AuthModule],
   controllers: [ComponentsController, CategoriesController, OpenDbImportController],
-  providers: [ComponentsService, CategoriesService, OpenDbImportService, CompatibilityService, CatalogDataImportService, OnlinerCatalogService, IcecatImagesService],
+  providers: [ComponentsService, CategoriesService, OpenDbImportService, CompatibilityService, CatalogDataImportService, OnlinerDirectImportService, IcecatImagesService],
   exports: [ComponentsService, CategoriesService],
 })
 export class ComponentsModule {}

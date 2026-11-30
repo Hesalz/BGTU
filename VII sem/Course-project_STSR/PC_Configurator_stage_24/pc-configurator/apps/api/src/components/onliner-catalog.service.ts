@@ -8,22 +8,29 @@ type PriceOffer = { shop: string; price: number; url: string | null; source?: st
 
 @Injectable()
 export class OnlinerCatalogService {
+  private progress = { running: false, processed: 0, total: 0, updatedPrices: 0, skipped: 0, failed: 0 };
+  private cancelRequested = false;
   private readonly logger = new Logger(OnlinerCatalogService.name);
   private readonly searchRoot = 'https://www.onliner.by/sdapi/catalog.api/search/products';
 
   constructor(@InjectRepository(Component) private readonly components: Repository<Component>) {}
 
   async enrichCatalog() {
+    this.cancelRequested = false;
     const components = await this.components.find();
+    this.progress = { running: true, processed: 0, total: components.length, updatedPrices: 0, skipped: 0, failed: 0 };
     let updated = 0;
     let updatedPrices = 0;
     let updatedImages = 0;
     let updatedOffers = 0;
     let clearedZeroPrices = 0;
+    let archivedDiscontinued = 0;
     let skipped = 0;
     let failed = 0;
 
+    let processed = 0;
     for (const component of components) {
+      if (this.cancelRequested) break;
       let hadZeroPrice = false;
       try {
         hadZeroPrice = component.price != null && Number(component.price) <= 0;
@@ -37,8 +44,33 @@ export class OnlinerCatalogService {
 
         const product = await this.findProduct(component);
         if (!product) {
+          // A search miss is not an availability status.  It can happen when
+          // the shop changed a title or has no indexed result for an exact
+          // SKU.  Only an explicit `old` status below is allowed to hide a
+          // component from the catalogue.
           if (hadZeroPrice) await this.components.save(component);
           skipped += 1;
+          processed += 1;
+          this.progress = { running: true, processed, total: components.length, updatedPrices, skipped, failed };
+          continue;
+        }
+
+        // Onliner explicitly marks discontinued products as `old` (the UI
+        // renders this as «Снят с продажи»). Keep those source records for
+        // traceability, but remove them from the active catalogue and never
+        // use their historical price or offers in a configuration.
+        if (this.isDiscontinued(product)) {
+          component.isArchived = true;
+          component.price = null;
+          component.priceSource = null;
+          component.priceUrl = null;
+          component.priceUpdatedAt = null;
+          component.priceOffers = null;
+          await this.components.save(component);
+          archivedDiscontinued += 1;
+          skipped += 1;
+          processed += 1;
+          this.progress = { running: true, processed, total: components.length, updatedPrices, skipped, failed };
           continue;
         }
 
@@ -58,10 +90,13 @@ export class OnlinerCatalogService {
         if (price == null && !onlinerImages.length && !onlinerOffers.length) {
           if (component.price == null) await this.components.save(component);
           skipped += 1;
+          processed += 1;
+          this.progress = { running: true, processed, total: components.length, updatedPrices, skipped, failed };
           continue;
         }
 
         if (price != null) {
+          component.isArchived = false;
           component.price = price;
           component.priceSource = 'Каталог Onliner';
           component.priceUrl = this.htmlUrl(product);
@@ -106,18 +141,26 @@ export class OnlinerCatalogService {
         failed += 1;
         this.logger.warn(`Не удалось обновить ${component.manufacturer} ${component.model}: ${this.errorText(error)}`);
       }
-      await this.pause(350);
+      processed += 1;
+      this.progress = { running: true, processed, total: components.length, updatedPrices, skipped, failed };
+      if (processed % 25 === 0 || processed === components.length) {
+        this.logger.log(`Onliner: обработано ${processed}/${components.length}; цены: ${updatedPrices}; пропущено: ${skipped}; ошибок: ${failed}`);
+      }
+      await this.pause(75);
     }
 
-    return { source: 'Каталог Onliner', updated, updatedPrices, updatedImages, updatedOffers, clearedZeroPrices, skipped, failed };
+    this.progress = { running: false, processed, total: components.length, updatedPrices, skipped, failed };
+    return { source: 'Каталог Onliner', updated, updatedPrices, updatedImages, updatedOffers, clearedZeroPrices, archivedDiscontinued, skipped, failed, cancelled: this.cancelRequested };
   }
+
+  getProgress() { return this.progress; }
+  cancel() { this.cancelRequested = true; }
 
   private async findProduct(component: Component): Promise<CatalogProduct | null> {
     const queries = [...new Set([
-      [component.manufacturerPartNumber, component.manufacturer, component.model].filter(Boolean).join(' '),
+      component.manufacturerPartNumber ?? '',
       [component.manufacturer, component.model].filter(Boolean).join(' '),
       component.model,
-      component.manufacturerPartNumber ?? '',
     ].map((query) => query.trim()).filter(Boolean))];
     const candidates = new Map<string, CatalogProduct>();
 
@@ -296,10 +339,15 @@ export class OnlinerCatalogService {
     return typeof value === 'string' && /^https?:\/\//i.test(value) ? value : null;
   }
 
+  private isDiscontinued(product: CatalogProduct): boolean {
+    const status = typeof product.status === 'string' ? product.status.toLocaleLowerCase() : '';
+    return ['old', 'discontinued', 'archived'].includes(status);
+  }
+
   private async fetchJson<T>(url: string): Promise<T> {
     const response = await fetch(url, {
       headers: { Accept: 'application/json', 'User-Agent': 'PC-Configurator-Educational-Project' },
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return await response.json() as T;

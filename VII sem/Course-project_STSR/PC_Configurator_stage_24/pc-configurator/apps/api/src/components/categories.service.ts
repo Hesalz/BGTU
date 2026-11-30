@@ -24,6 +24,6 @@ export class CategoriesService implements OnModuleInit {
   }
 
   findAll(): Promise<Category[]> {
-    return this.repository.find({ order: { name: 'ASC' } });
+    return this.repository.find({ order: { displayOrder: 'ASC', name: 'ASC' } });
   }
 }

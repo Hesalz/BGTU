@@ -25,6 +25,7 @@ type OpenDbRecord = {
 };
 
 const SOURCE_NAME = 'BuildCores OpenDB';
+const ONLINER_SOURCE_NAME = 'Каталог Onliner';
 const CATEGORY_MAP = [
   { folder: 'CPU', slug: 'cpu' },
   { folder: 'GPU', slug: 'gpu' },
@@ -35,12 +36,12 @@ const CATEGORY_MAP = [
   { folder: 'PSU', slug: 'psu' },
   { folder: 'PCCase', slug: 'case' },
 ];
-const RECORDS_PER_CATEGORY = 8;
 const API_ROOT = 'https://api.github.com/repos/buildcores/buildcores-open-db/contents/open-db';
 const RAW_ROOT = 'https://raw.githubusercontent.com/buildcores/buildcores-open-db/main/open-db';
 
 @Injectable()
 export class OpenDbImportService {
+  private progress = { running: false, processed: 0, total: 0, inserted: 0, updated: 0, skipped: 0, failed: 0 };
   private readonly logger = new Logger(OpenDbImportService.name);
 
   constructor(
@@ -48,11 +49,13 @@ export class OpenDbImportService {
     @InjectRepository(Category) private readonly categories: Repository<Category>,
   ) {}
 
-  async importCatalog(): Promise<{ source: string; inserted: number; updated: number; skipped: number; limitPerCategory: number }> {
+  async importCatalog(): Promise<{ source: string; inserted: number; updated: number; skipped: number }> {
     const categories = new Map<string, Category>((await this.categories.find()).map((item) => [item.slug, item] as [string, Category]));
     let inserted = 0;
     let updated = 0;
     let skipped = 0;
+    let processed = 0;
+    this.progress = { running: true, processed: 0, total: 0, inserted: 0, updated: 0, skipped: 0, failed: 0 };
 
     for (const mapping of CATEGORY_MAP) {
       const category = categories.get(mapping.slug);
@@ -75,8 +78,8 @@ export class OpenDbImportService {
         continue;
       }
       const selected = files
-        .filter((file) => file.type === 'file' && /^[0-9a-f-]{36}\.json$/i.test(file.name ?? ''))
-        .slice(0, RECORDS_PER_CATEGORY);
+        .filter((file) => file.type === 'file' && /^[0-9a-f-]{36}\.json$/i.test(file.name ?? ''));
+      this.progress.total += selected.length;
 
       for (const file of selected) {
         try {
@@ -94,14 +97,15 @@ export class OpenDbImportService {
           // Search both identifiers to update records imported by older versions,
           // then persist the filename identifier as the canonical externalId.
           const sourceId = externalId;
-          const legacySourceId = data.opendb_id?.trim();
+          // OpenDB supplements the market catalogue.  Do not reintroduce
+          // price-less technical records: only enrich an exact product that
+          // was already imported from the current Onliner catalogue.
           let existing = await this.components.findOne({
-            where: { sourceName: SOURCE_NAME, externalId: sourceId },
+            where: { sourceName: ONLINER_SOURCE_NAME, manufacturer, model: name },
           });
-          if (!existing && legacySourceId && legacySourceId !== sourceId) {
-            existing = await this.components.findOne({
-              where: { sourceName: SOURCE_NAME, externalId: legacySourceId },
-            });
+          if (!existing) {
+            skipped += 1;
+            continue;
           }
           // powerW represents PSU output power, not CPU/GPU thermal design power.
           const rawPower = mapping.slug === 'psu' ? (data.wattage ?? data.specifications?.wattage) : undefined;
@@ -129,8 +133,8 @@ export class OpenDbImportService {
             priceUrl: existing?.priceUrl ?? null,
             priceUpdatedAt: existing?.priceUpdatedAt ?? null,
             imageSource: existing?.imageSource ?? null,
-            sourceName: SOURCE_NAME,
-            externalId: sourceId.slice(0, 180),
+            sourceName: existing.sourceName,
+            externalId: existing.externalId,
             manufacturerPartNumber: data.metadata?.part_numbers?.[0]?.trim().slice(0, 180) || null,
           });
           await this.components.save(record);
@@ -140,11 +144,15 @@ export class OpenDbImportService {
           this.logger.warn(`Не удалось импортировать ${mapping.folder}/${file.name}: ${this.errorText(error)}`);
           skipped += 1;
         }
+        processed += 1;
+        this.progress = { running: true, processed, total: this.progress.total, inserted, updated, skipped, failed: 0 };
       }
     }
-
-    return { source: SOURCE_NAME, inserted, updated, skipped, limitPerCategory: RECORDS_PER_CATEGORY };
+    this.progress = { running: false, processed, total: this.progress.total, inserted, updated, skipped, failed: 0 };
+    return { source: SOURCE_NAME, inserted, updated, skipped };
   }
+
+  getProgress() { return this.progress; }
 
   private buildDescription(category: string, data: OpenDbRecord): string {
     const details: string[] = [];

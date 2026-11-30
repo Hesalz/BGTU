@@ -6,8 +6,12 @@ import { Component } from './entities/component.entity';
 
 type IcecatPicture = { main: boolean; order: number; full: string | null; preview: string | null; type: string };
 
+const MAX_GALLERY_IMAGES = 12;
+
 @Injectable()
 export class IcecatImagesService {
+  private progress = { running: false, processed: 0, total: 0, updated: 0, skipped: 0, failed: 0 };
+  private cancelRequested = false;
   private readonly logger = new Logger(IcecatImagesService.name);
 
   constructor(
@@ -16,19 +20,29 @@ export class IcecatImagesService {
   ) {}
 
   async enrichImages() {
+    this.cancelRequested = false;
     const username = this.config.get<string>('ICECAT_USERNAME');
     const password = this.config.get<string>('ICECAT_PASSWORD');
     if (!username || !password) {
       throw new ServiceUnavailableException('Укажите ICECAT_USERNAME и ICECAT_PASSWORD в .env и перезапустите приложение.');
     }
 
-    const items = await this.components.find();
+    const allItems = await this.components.find();
+    // A previous import may have received only the main image (for example,
+    // before ProductGallery support was added). Revisit incomplete Icecat
+    // galleries, but leave fully populated ones alone on subsequent runs.
+    // There is no useful Icecat request without a manufacturer part number,
+    // so exclude those rows before calculating progress.
+    const items = allItems.filter((item) => this.partNumber(item) && this.needsGalleryRefresh(item));
     let updated = 0;
     let skipped = 0;
     let failed = 0;
     let imagesFound = 0;
+    this.progress = { running: true, processed: 0, total: items.length, updated: 0, skipped: 0, failed: 0 };
 
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
+      if (this.cancelRequested) break;
+      this.progress = { running: true, processed: index, total: items.length, updated, skipped, failed };
       const partNumber = this.partNumber(item);
       if (!partNumber) { skipped += 1; continue; }
 
@@ -42,7 +56,7 @@ export class IcecatImagesService {
         const token = Buffer.from(`${username}:${password}`).toString('base64');
         const response = await fetch(url, {
           headers: { Authorization: `Basic ${token}`, Accept: 'application/xml' },
-          signal: AbortSignal.timeout(20000),
+          signal: AbortSignal.timeout(8000),
         });
         if (response.status === 404) { skipped += 1; continue; }
         if (!response.ok) throw new Error(`Icecat вернул HTTP ${response.status}`);
@@ -55,14 +69,14 @@ export class IcecatImagesService {
           pictures.map((picture) => picture.full).filter((value): value is string => Boolean(value)),
           this.parseUrls(item.imageUrls),
           item.imageUrl ? [item.imageUrl] : [],
-        ).slice(0, 12);
+        ).slice(0, MAX_GALLERY_IMAGES);
         const previewUrls = this.mergeUrls(
           pictures.map((picture) => picture.preview ?? picture.full).filter((value): value is string => Boolean(value)),
           this.parseUrls(item.imagePreviewUrls),
           item.imagePreviewUrl ? [item.imagePreviewUrl] : [],
           this.parseUrls(item.imageUrls),
           item.imageUrl ? [item.imageUrl] : [],
-        ).slice(0, 12);
+        ).slice(0, MAX_GALLERY_IMAGES);
 
         if (!fullUrls.length) { skipped += 1; continue; }
 
@@ -80,11 +94,15 @@ export class IcecatImagesService {
         failed += 1;
         this.logger.warn(`Icecat: не удалось получить фото для ${item.manufacturer} ${item.model}: ${this.errorText(error)}`);
       }
-      await this.pause(250);
+      await this.pause(75);
     }
 
-    return { source: 'Open Icecat', updated, imagesFound, skipped, failed };
+    this.progress = { running: false, processed: updated + skipped + failed, total: items.length, updated, skipped, failed };
+    return { source: 'Open Icecat', updated, imagesFound, skipped, failed, cancelled: this.cancelRequested };
   }
+
+  getProgress() { return this.progress; }
+  cancel() { this.cancelRequested = true; }
 
   /** Reads the actual ProductGallery/ProductPicture structure documented by Icecat. */
   private readPictures(xml: string): IcecatPicture[] {
@@ -170,6 +188,14 @@ export class IcecatImagesService {
       const parsed: unknown = JSON.parse(value);
       return Array.isArray(parsed) ? parsed.filter((url): url is string => typeof url === 'string' && /^https?:\/\//i.test(url)) : [];
     } catch { return []; }
+  }
+
+  private needsGalleryRefresh(item: Component): boolean {
+    if (item.imageSource !== 'Open Icecat') return true;
+    return this.mergeUrls(
+      this.parseUrls(item.imageUrls),
+      item.imageUrl ? [item.imageUrl] : [],
+    ).length < MAX_GALLERY_IMAGES;
   }
 
   private mergeUrls(...groups: (string | null)[][]): string[] {

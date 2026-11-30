@@ -1,7 +1,7 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './auth.guard';
-import { LoginDto, RegisterDto } from './dto';
+import { LoginDto, RegisterDto, UpdateProfileDto } from './dto';
 import { AuthRequest } from './auth.types';
 
 @Controller('auth')
@@ -14,4 +14,8 @@ export class AuthController {
   @Get('me')
   @UseGuards(JwtAuthGuard)
   me(@Req() request: AuthRequest) { return this.auth.getProfile(request.user!.sub); }
+
+  @Patch('me')
+  @UseGuards(JwtAuthGuard)
+  updateProfile(@Req() request: AuthRequest, @Body() dto: UpdateProfileDto) { return this.auth.updateProfile(request.user!.sub, dto); }
 }

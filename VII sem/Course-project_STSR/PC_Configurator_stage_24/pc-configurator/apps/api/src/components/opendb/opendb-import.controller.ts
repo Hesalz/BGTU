@@ -1,4 +1,4 @@
-import { Controller, Post, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../auth/auth.guard';
 import { AdminGuard } from '../../auth/roles.guard';
 import { OpenDbImportService } from './opendb-import.service';
@@ -12,4 +12,7 @@ export class OpenDbImportController {
   importOpenDb() {
     return this.importer.importCatalog();
   }
+
+  @Get('opendb/status')
+  status() { return this.importer.getProgress(); }
 }

@@ -16,6 +16,9 @@ export class User {
   @Column({ type: 'nvarchar', length: 80, nullable: true })
   displayName: string | null;
 
+  @Column({ name: 'avatar_url', type: 'nvarchar', length: 'max', nullable: true })
+  avatarUrl: string | null;
+
   @Column({ type: 'nvarchar', length: 10, default: 'USER' })
   role: UserRole;
 

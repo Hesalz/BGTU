@@ -9,6 +9,7 @@ import { User } from './auth/user.entity';
 import { AuthModule } from './auth/auth.module';
 import { Configuration } from './configurations/configuration.entity';
 import { ConfigurationsModule } from './configurations/configurations.module';
+import { AdminModule } from './admin/admin.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { ConfigurationsModule } from './configurations/configurations.module';
     AuthModule,
     ComponentsModule,
     ConfigurationsModule,
+    AdminModule,
   ],
 })
 export class AppModule {}

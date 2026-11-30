@@ -45,7 +45,7 @@ export class CompatibilityService {
     }
     if (psu && (cpu || gpu)) {
       const output = Number(psu.powerW ?? this.number(value(psu, 'wattage'))); const required = this.number(value(cpu, 'tdp', 'power')) + this.number(value(gpu, 'tdp', 'power'));
-      if (!output || !required) findings.push({ level: 'warning', rule: 'power', message: 'Нельзя надёжно проверить мощность блока питания: отсутствует его мощность или TDP CPU/GPU.' });
+      if (!output || !required) findings.push({ level: 'warning', rule: 'power', message: !output ? 'Нельзя проверить мощность: у блока питания не заполнено поле мощности.' : 'Нельзя проверить запас мощности: отсутствует TDP процессора или видеокарты.' });
       else if (output < required + 100) findings.push({ level: 'error', rule: 'power', message: `Блок питания ${output} Вт недостаточен: CPU и GPU требуют около ${required} Вт, необходим запас не менее 100 Вт.` });
     }
     if (!findings.some((item) => item.level === 'error') && selected.length) findings.push({ level: findings.some((item) => item.level === 'warning') ? 'warning' : 'info', rule: 'summary', message: findings.some((item) => item.level === 'warning') ? 'Критических конфликтов не найдено, но часть проверок требует полных характеристик.' : 'По доступным характеристикам критических конфликтов не найдено.' });
