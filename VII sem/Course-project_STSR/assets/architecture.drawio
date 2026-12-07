@@ -1,0 +1,125 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="pc-configurator-architecture" name="Архитектура PC Configurator">
+    <mxGraphModel dx="1502" dy="701" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1500" pageHeight="600" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="vkTUmf7ktrinulWquPRI-1" parent="1" style="shape=cube;size=14;direction=south;verticalAlign=top;align=left;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=#222222;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="360" width="1076" x="381" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="compose_label" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;fontStyle=1;fontColor=#333333;" value="Docker Compose" vertex="1">
+          <mxGeometry height="26" width="150" x="388" y="51" as="geometry" />
+        </mxCell>
+        <mxCell id="browser" parent="1" style="shape=cube;size=14;direction=south;verticalAlign=top;align=left;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=#222222;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="200" width="215" x="82" y="110" as="geometry" />
+        </mxCell>
+        <mxCell id="web" parent="1" style="shape=cube;size=14;direction=south;verticalAlign=top;align=left;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=#222222;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="200" width="235" x="465" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="api" parent="1" style="shape=cube;size=14;direction=south;verticalAlign=top;align=left;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=#222222;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="240" width="285" x="785" y="82" as="geometry" />
+        </mxCell>
+        <mxCell id="sqlserver" parent="1" style="shape=cube;size=14;direction=south;verticalAlign=top;align=left;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=#222222;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="160" width="270" x="1155" y="119" as="geometry" />
+        </mxCell>
+        <mxCell id="external" parent="1" style="shape=cube;size=14;direction=south;verticalAlign=top;align=left;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=#222222;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="120" width="270" x="785" y="440" as="geometry" />
+        </mxCell>
+        <mxCell id="browser_title" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontFamily=Arial;fontSize=15;fontColor=#111111;" value="Клиент&amp;nbsp;&lt;span style=&quot;font-size: 14pt; font-family: &amp;quot;Times New Roman&amp;quot;, serif; color: black;&quot;&gt;–&lt;/span&gt;&amp;nbsp;веб-браузер" vertex="1">
+          <mxGeometry height="48" width="170" x="99" y="125" as="geometry" />
+        </mxCell>
+        <mxCell id="browser_inner" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#111111;" value="Chrome / Edge / Firefox&lt;br&gt;JavaScript&lt;br&gt;HTML5 · CSS3" vertex="1">
+          <mxGeometry height="85" width="170" x="103" y="190" as="geometry" />
+        </mxCell>
+        <mxCell id="web_title" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontFamily=Arial;fontSize=15;fontColor=#111111;" value="web&amp;nbsp;&lt;span style=&quot;font-size: 14pt; font-family: &amp;quot;Times New Roman&amp;quot;, serif; color: black;&quot;&gt;–&lt;/span&gt;&amp;nbsp;веб-клиент&lt;br&gt;Node 22 Alpine" vertex="1">
+          <mxGeometry height="48" width="190" x="483" y="117" as="geometry" />
+        </mxCell>
+        <mxCell id="web_inner" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#111111;" value="React 19&lt;br&gt;TypeScript 5.7 · Vite 6&lt;br&gt;Прокси /api → api:3000" vertex="1">
+          <mxGeometry height="95" width="175" x="490" y="177" as="geometry" />
+        </mxCell>
+        <mxCell id="api_title" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontFamily=Arial;fontSize=15;fontColor=#111111;" value="api&amp;nbsp;&lt;span style=&quot;font-size: 14pt; font-family: &amp;quot;Times New Roman&amp;quot;, serif; color: black;&quot;&gt;–&lt;/span&gt;&amp;nbsp;серверное API&lt;br&gt;Node 22 Alpine" vertex="1">
+          <mxGeometry height="48" width="232" x="803" y="97" as="geometry" />
+        </mxCell>
+        <mxCell id="api_inner" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#111111;" value="NestJS 11&lt;br&gt;TypeORM 0.3&lt;br&gt;JWT" vertex="1">
+          <mxGeometry height="110" width="205" x="817" y="172" as="geometry" />
+        </mxCell>
+        <mxCell id="sql_title" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontFamily=Arial;fontSize=15;fontColor=#111111;" value="sqlserver&amp;nbsp;&lt;span style=&quot;font-size: 14pt; font-family: &amp;quot;Times New Roman&amp;quot;, serif; color: black;&quot;&gt;–&lt;/span&gt;&amp;nbsp;SQL Server 2022" vertex="1">
+          <mxGeometry height="35" width="218" x="1173" y="134" as="geometry" />
+        </mxCell>
+        <mxCell id="sql_cylinder" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#FFFFFF;strokeColor=#333333;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#111111;" value="PCConfigurator" vertex="1">
+          <mxGeometry height="75" width="185" x="1189.5" y="177" as="geometry" />
+        </mxCell>
+        <mxCell id="external_title" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontFamily=Arial;fontSize=15;fontColor=#111111;" value="BuildCores OpenDB" vertex="1">
+          <mxGeometry height="28" width="220" x="803" y="454" as="geometry" />
+        </mxCell>
+        <mxCell id="external_inner" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#111111;" value="api.github.com&lt;br&gt;raw.githubusercontent.com" vertex="1">
+          <mxGeometry height="50" width="210" x="810" y="495" as="geometry" />
+        </mxCell>
+        <mxCell id="api_db" edge="1" parent="1" source="api" style="html=1;rounded=0;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#333333;strokeWidth=1.2;exitX=0.5;exitY=0;entryX=0.458;entryY=0.281;exitDx=-7;exitDy=0;entryDx=0;entryDy=0;exitPerimeter=0;entryPerimeter=0;" target="vkTUmf7ktrinulWquPRI-1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="label_browser_web" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=12;fontColor=#222222;" value="HTTP :5173" vertex="1">
+          <mxGeometry height="22" width="68" x="305" y="190" as="geometry" />
+        </mxCell>
+        <mxCell id="label_api_db" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=13;fontColor=#222222;" value="TDS/TCP&lt;br&gt;:1433" vertex="1">
+          <mxGeometry height="32" width="55" x="1086" y="161" as="geometry" />
+        </mxCell>
+        <mxCell id="browser_web" edge="1" parent="1" source="browser" style="html=1;rounded=0;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#333333;strokeWidth=1.2;exitX=0.514;exitY=-0.001;exitDx=0;exitDy=0;exitPerimeter=0;" target="vkTUmf7ktrinulWquPRI-1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="web_api" edge="1" parent="1" source="web" style="html=1;rounded=0;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#333333;strokeWidth=1.2;exitX=0.51;exitY=-0.003;entryX=0.508;entryY=0.996;exitDx=0;exitDy=0;entryDx=0;entryDy=0;exitPerimeter=0;entryPerimeter=0;" target="api">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="vkTUmf7ktrinulWquPRI-2" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=13;fontColor=#222222;" value="HTTP/JSON&lt;br&gt;/api/v1" vertex="1">
+          <mxGeometry height="35" width="68" x="708" y="165" as="geometry" />
+        </mxCell>
+        <mxCell id="onliner" parent="1" style="shape=cube;size=14;direction=south;verticalAlign=top;align=left;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=#222222;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="120" width="270" x="465" y="440" as="geometry" />
+        </mxCell>
+        <mxCell id="onliner_title" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontFamily=Arial;fontSize=15;fontColor=#111111;" value="Onliner" vertex="1">
+          <mxGeometry height="28" width="220" x="483" y="454" as="geometry" />
+        </mxCell>
+        <mxCell id="onliner_inner" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#111111;" value="catalog.api.onliner.by" vertex="1">
+          <mxGeometry height="50" width="210" x="490" y="495" as="geometry" />
+        </mxCell>
+        <mxCell id="icecat" parent="1" style="shape=cube;size=14;direction=south;verticalAlign=top;align=left;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=#222222;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="120" width="270" x="1105" y="440" as="geometry" />
+        </mxCell>
+        <mxCell id="icecat_title" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontFamily=Arial;fontSize=15;fontColor=#111111;" value="Open Icecat" vertex="1">
+          <mxGeometry height="28" width="220" x="1123" y="454" as="geometry" />
+        </mxCell>
+        <mxCell id="icecat_inner" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#111111;" value="data.icecat.biz" vertex="1">
+          <mxGeometry height="50" width="210" x="1130" y="495" as="geometry" />
+        </mxCell>
+        <mxCell id="api_onliner" edge="1" parent="1" source="api" style="html=1;rounded=0;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#333333;strokeWidth=1.2;exitX=1.003;exitY=0.766;entryX=0;entryY=0.5;exitDx=0;exitDy=0;entryDx=0;entryDy=-7;exitPerimeter=0;entryPerimeter=0;" target="onliner">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="851.69" y="410" />
+              <mxPoint x="607" y="410" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="api_opendb" edge="1" parent="1" source="api" style="html=1;rounded=0;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#333333;strokeWidth=1.2;exitX=1;exitY=0.5;entryX=0.017;entryY=0.5;exitDx=0;exitDy=7;entryDx=0;entryDy=0;exitPerimeter=0;entryPerimeter=0;" target="external">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="api_icecat" edge="1" parent="1" source="api" style="html=1;rounded=0;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#333333;strokeWidth=1.2;entryX=0;entryY=0.5;entryDx=0;entryDy=-7;exitX=1;exitY=0.247;exitDx=0;exitDy=0;exitPerimeter=0;entryPerimeter=0;" target="icecat">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="999.61" y="411.6" />
+              <mxPoint x="1247" y="411.6" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="https_onliner" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=12;fontColor=#222222;" value="HTTPS" vertex="1">
+          <mxGeometry height="10" width="47" x="695" y="396" as="geometry" />
+        </mxCell>
+        <mxCell id="https_opendb" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=12;fontColor=#222222;" value="HTTPS" vertex="1">
+          <mxGeometry height="17" width="47" x="921" y="392.5" as="geometry" />
+        </mxCell>
+        <mxCell id="https_icecat" parent="1" style="text;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=12;fontColor=#222222;" value="HTTPS" vertex="1">
+          <mxGeometry height="10" width="40" x="1093.5" y="396" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
