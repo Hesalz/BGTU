@@ -15,6 +15,7 @@ import { Configuration } from './configurations/configuration.entity';
 import { ConfigurationItem } from './configurations/configuration-item.entity';
 import { ConfigurationsModule } from './configurations/configurations.module';
 import { AdminModule } from './admin/admin.module';
+import { RealtimeModule } from './realtime/realtime.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { AdminModule } from './admin/admin.module';
       }),
     }),
     HealthModule,
+    RealtimeModule,
     AuthModule,
     ComponentsModule,
     ConfigurationsModule,

@@ -5,6 +5,7 @@ import { Component } from '../components/entities/component.entity';
 import { CreateConfigurationDto } from './dto/create-configuration.dto';
 import { Configuration } from './configuration.entity';
 import { ConfigurationItem } from './configuration-item.entity';
+import { RealtimeEventsService } from '../realtime/realtime-events.service';
 
 @Injectable()
 export class ConfigurationsService {
@@ -12,6 +13,7 @@ export class ConfigurationsService {
     @InjectRepository(Configuration) private readonly configurations: Repository<Configuration>,
     @InjectRepository(ConfigurationItem) private readonly items: Repository<ConfigurationItem>,
     @InjectRepository(Component) private readonly components: Repository<Component>,
+    private readonly events: RealtimeEventsService,
   ) {}
 
   async findMine(ownerId: string) {
@@ -26,7 +28,10 @@ export class ConfigurationsService {
     if (found.length !== uniqueIds.length) throw new BadRequestException('Одна или несколько комплектующих больше не существуют');
     const row = await this.configurations.save(this.configurations.create({ ownerId, name: dto.name.trim() }));
     await this.items.save(items.map((item) => this.items.create({ configurationId: row.id, ...item })));
-    return this.toResponse(await this.configurations.findOneOrFail({ where: { id: row.id }, relations: { items: { component: { categoryEntity: true, offers: { seller: true }, specificationEntries: true } } } }));
+    const result = await this.toResponse(await this.configurations.findOneOrFail({ where: { id: row.id }, relations: { items: { component: { categoryEntity: true, offers: { seller: true }, specificationEntries: true } } } }));
+    this.events.publish('configurations', ownerId);
+    this.events.publish('administration');
+    return result;
   }
 
   async update(ownerId: string, id: string, dto: CreateConfigurationDto) {
@@ -40,13 +45,18 @@ export class ConfigurationsService {
     await this.configurations.save(row);
     await this.items.delete({ configurationId: row.id });
     await this.items.save(items.map((item) => this.items.create({ configurationId: row.id, ...item })));
-    return this.toResponse(await this.configurations.findOneOrFail({ where: { id: row.id }, relations: { items: { component: { categoryEntity: true, offers: { seller: true }, specificationEntries: true } } } }));
+    const result = await this.toResponse(await this.configurations.findOneOrFail({ where: { id: row.id }, relations: { items: { component: { categoryEntity: true, offers: { seller: true }, specificationEntries: true } } } }));
+    this.events.publish('configurations', ownerId);
+    this.events.publish('administration');
+    return result;
   }
 
   async remove(ownerId: string, id: string): Promise<void> {
     const row = await this.configurations.findOne({ where: { id, ownerId } });
     if (!row) throw new NotFoundException('Конфигурация не найдена');
     await this.configurations.remove(row);
+    this.events.publish('configurations', ownerId);
+    this.events.publish('administration');
   }
 
   private async toResponse(row: Configuration) {

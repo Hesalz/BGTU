@@ -66,8 +66,11 @@ export class OnlinerImagesService {
   }
 
   private readPictures(html: string): ProductPicture[] {
+    const currentGallery = this.readNuxtGallery(html);
+    if (currentGallery.length) return currentGallery;
     // Nuxt serializes the product gallery into the page state. Read only
     // literal image URLs from that array; never execute the remote script.
+    // This fallback supports the older Onliner payload format.
     const state = html.match(/<script\b[^>]*>\s*window\.__NUXT__=([\s\S]*?)<\/script>/i)?.[1];
     const gallery = state?.match(/\bgallery:\[([\s\S]*?)\](?:,|})/)?.[1];
     if (gallery === undefined) throw new Error('Onliner: не найдена галерея на странице товара');
@@ -89,5 +92,72 @@ export class OnlinerImagesService {
     }
     if (gallery.trim() && !result.length) throw new Error('Onliner: не удалось прочитать изображения галереи');
     return result;
+  }
+
+  /**
+   * Current Onliner pages serialize their state with Nuxt/devalue. Gallery
+   * entries are references in a JSON table rather than a literal `gallery:`
+   * object, so the legacy parser above sees only the catalogue cover.
+   */
+  private readNuxtGallery(html: string): ProductPicture[] {
+    const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((match) => match[1]);
+    const payload = scripts.find((script) => script.startsWith('[[') && script.includes('"retina"'));
+    if (!payload) return [];
+    try {
+      const table: unknown[] = JSON.parse(payload);
+      const memo = new Map<number, unknown>();
+      const revive = (reference: unknown): unknown => {
+        if (reference == null || typeof reference !== 'number') return reference;
+        if (memo.has(reference)) return memo.get(reference);
+        const value = table[reference];
+        if (value == null || typeof value !== 'object') return value;
+        if (Array.isArray(value)) {
+          if (value[0] === 'ShallowReactive' || value[0] === 'Reactive') return revive(value[1]);
+          const result: unknown[] = [];
+          memo.set(reference, result);
+          value.forEach((child, index) => { result[index] = revive(child); });
+          return result;
+        }
+        const result: Record<string, unknown> = {};
+        memo.set(reference, result);
+        Object.entries(value).forEach(([key, child]) => { result[key] = revive(child); });
+        return result;
+      };
+      const root = revive(0);
+      const seen = new Set<object>();
+      const findProduct = (value: unknown): Record<string, unknown> | null => {
+        if (!value || typeof value !== 'object' || seen.has(value)) return null;
+        seen.add(value);
+        const record = value as Record<string, unknown>;
+        if (record.product && typeof record.product === 'object') {
+          const product = record.product as Record<string, unknown>;
+          if (Array.isArray(product.gallery)) return product;
+        }
+        for (const child of Object.values(record)) {
+          const product = findProduct(child);
+          if (product) return product;
+        }
+        return null;
+      };
+      const gallery = findProduct(root)?.gallery;
+      if (!Array.isArray(gallery)) return [];
+      const pictures: ProductPicture[] = [];
+      for (const entry of gallery) {
+        if (!entry || typeof entry !== 'object') continue;
+        const image = entry as Record<string, unknown>;
+        const full = this.onlinerUrl(image.retina) ?? this.onlinerUrl(image.main) ?? this.onlinerUrl(image['xl@x2']);
+        const preview = this.onlinerUrl(image.thumbnail) ?? this.onlinerUrl(image['sm@x1']) ?? full;
+        if (full && preview) pictures.push({ full, preview });
+      }
+      return [...new Map(pictures.map((picture) => [picture.full, picture])).values()];
+    } catch { return []; }
+  }
+
+  private onlinerUrl(value: unknown): string | null {
+    if (typeof value !== 'string') return null;
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && ['imgproxy.onliner.by', 'content.onliner.by'].includes(url.hostname) ? value : null;
+    } catch { return null; }
   }
 }

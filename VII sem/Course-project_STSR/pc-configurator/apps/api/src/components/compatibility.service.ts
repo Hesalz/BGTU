@@ -17,7 +17,11 @@ export class CompatibilityService {
     const missing = uniqueIds.length - selected.length;
     const findings: Finding[] = [];
     if (missing) findings.push({ level: 'error', rule: 'catalog', message: 'Часть комплектующих не найдена в каталоге.' });
-    const byCategory = (name: string) => selected.filter((item) => item.categoryEntity?.slug === name);
+    // `componentIds` intentionally keeps duplicates: one catalogue card can
+    // represent several RAM modules or storage drives in the current build.
+    const selectedById = new Map(selected.map((item) => [item.id, item]));
+    const selectedInstances = componentIds.map((id) => selectedById.get(id)).filter((item): item is Component => Boolean(item));
+    const byCategory = (name: string) => selectedInstances.filter((item) => item.categoryEntity?.slug === name);
     const one = (name: string) => byCategory(name)[0];
     const specs = new Map(selected.map((item) => [item.id, this.specifications(item)]));
     const value = (item: Component | undefined, ...keys: string[]) => item ? keys.map((key) => specs.get(item.id)?.[key]).find(Boolean) : undefined;
@@ -39,7 +43,8 @@ export class CompatibilityService {
     if (board && ram.length) ram.forEach((module) => compare(module, ['memory_type', 'ram_type', 'type'], board, ['memory_type', 'ram_type'], 'memory', 'тип оперативной памяти и материнской платы'));
     if (board && ram.length) {
       const slots = this.number(value(board, 'memory_slots', 'ram_slots', 'dimm_slots'));
-      if (slots && ram.length > slots) findings.push({ level: 'error', rule: 'memory-slots', message: `Выбрано модулей памяти: ${ram.length}, а материнская плата поддерживает только ${slots}.` });
+      const modules = ram.reduce((sum, module) => sum + this.moduleCount(value(module, 'module_count', 'memory_module_count')), 0);
+      if (slots && modules > slots) findings.push({ level: 'error', rule: 'memory-slots', message: `Выбрано модулей памяти: ${modules}, а материнская плата поддерживает только ${slots}.` });
       else if (!slots) findings.push({ level: 'warning', rule: 'memory-slots', message: 'Нельзя проверить количество модулей памяти: у материнской платы не указано число слотов.' });
 
       const maximum = this.number(value(board, 'max_memory', 'maximum_memory'));
@@ -47,12 +52,18 @@ export class CompatibilityService {
       if (maximum && total > maximum) findings.push({ level: 'error', rule: 'memory-capacity', message: `Общий объём памяти ${total} ГБ превышает лимит материнской платы ${maximum} ГБ.` });
       else if (!maximum || !total) findings.push({ level: 'warning', rule: 'memory-capacity', message: 'Нельзя проверить максимальный объём памяти: в характеристиках недостаточно данных.' });
     }
+    this.ramFormFactorCheck(ram, board, findings, value);
     if (board) this.storageCheck(byCategory('storage'), board, findings, value);
+    this.gpuPcieCheck(gpu, board, findings, value);
+    this.storagePcieCheck(byCategory('storage'), board, findings, value);
+    this.storageCaseCheck(byCategory('storage'), pcCase, findings, value);
     if (board && pcCase) {
       const boardForm = value(board, 'form_factor'); const supported = value(pcCase, 'supported_motherboard_form_factors', 'motherboard_form_factors');
       if (!boardForm || !supported) findings.push({ level: 'warning', rule: 'case-motherboard', message: 'Нельзя проверить форм-фактор корпуса и материнской платы: в характеристиках недостаточно данных.' });
       else if (!this.includes(supported, boardForm)) findings.push({ level: 'error', rule: 'case-motherboard', message: `Корпус не поддерживает форм-фактор материнской платы «${boardForm}».` });
     }
+    this.psuFormFactorCheck(psu, pcCase, findings, value);
+    this.psuLengthCheck(psu, pcCase, findings, value);
     this.sizeCheck(gpu, ['length', 'gpu_length'], pcCase, ['max_video_card_length'], 'gpu-case', 'Длина видеокарты превышает доступное место в корпусе.', 'длина видеокарты', 'максимальная длина видеокарты у корпуса', findings, value);
     this.sizeCheck(cooler, ['height', 'cooler_height'], pcCase, ['max_cpu_cooler_height'], 'cooler-case', 'Высота кулера превышает допустимую высоту корпуса.', 'высота кулера', 'максимальная высота кулера у корпуса', findings, value);
     if (cpu && cooler) {
@@ -60,12 +71,16 @@ export class CompatibilityService {
       if (!socket || !supported) findings.push({ level: 'warning', rule: 'cpu-cooler', message: 'Нельзя проверить совместимость кулера с сокетом процессора: в характеристиках недостаточно данных.' });
       else if (!this.includes(supported, socket)) findings.push({ level: 'error', rule: 'cpu-cooler', message: `Кулер не заявлен для сокета процессора «${socket}».` });
     }
+    this.coolerCapacityCheck(cpu, cooler, findings, value);
+    this.aioCaseCheck(cooler, pcCase, findings, value);
     if (psu && (cpu || gpu)) {
       const output = this.number(value(psu, 'wattage')); const required = this.number(value(cpu, 'tdp', 'power')) + this.number(value(gpu, 'tdp', 'power'));
       if (!output || !required) findings.push({ level: 'warning', rule: 'power', message: !output ? 'Нельзя проверить мощность: у блока питания не заполнено поле мощности.' : 'Нельзя проверить запас мощности: отсутствует TDP процессора или видеокарты.' });
       else if (output < required + 100) findings.push({ level: 'error', rule: 'power', message: `Блок питания ${output} Вт недостаточен: CPU и GPU требуют около ${required} Вт, необходим запас не менее 100 Вт.` });
     }
-    if (!findings.some((item) => item.level === 'error') && selected.length) findings.push({ level: findings.some((item) => item.level === 'warning') ? 'warning' : 'info', rule: 'summary', message: findings.some((item) => item.level === 'warning') ? 'Критических конфликтов не найдено, но часть проверок требует полных характеристик.' : 'По доступным характеристикам критических конфликтов не найдено.' });
+    this.gpuPowerConnectorCheck(gpu, psu, specs, findings, value);
+    this.gpuRecommendedPowerCheck(gpu, psu, findings, value);
+    if (!findings.some((item) => item.level === 'error') && selectedInstances.length) findings.push({ level: findings.some((item) => item.level === 'warning') ? 'warning' : 'info', rule: 'summary', message: findings.some((item) => item.level === 'warning') ? 'Критических конфликтов не найдено, но часть проверок требует полных характеристик.' : 'По доступным характеристикам критических конфликтов не найдено.' });
     return { status: findings.some((item) => item.level === 'error') ? 'incompatible' : findings.some((item) => item.level === 'warning') ? 'needs-data' : 'compatible', checkedComponentIds: selected.map((item) => item.id), findings };
   }
 
@@ -77,7 +92,23 @@ export class CompatibilityService {
         catch { add(entry.key, entry.valueJson); }
       });
     }
-    const aliases: Record<string, string> = { 'сокет': 'socket', 'сокет_процессора': 'socket', 'тип_памяти': 'memory_type', 'форм_фактор': 'form_factor', 'длина': 'length', 'высота': 'height', 'мощность': 'wattage', 'теплопакет': 'tdp', 'энергопотребление': 'tdp', 'максимальная_длина_видеокарты': 'max_video_card_length', 'максимальная_высота_кулера': 'max_cpu_cooler_height', 'поддерживаемые_платы': 'supported_motherboard_form_factors', 'совместимые_сокеты': 'supported_sockets', 'слоты_памяти': 'memory_slots', 'максимальный_объём_памяти': 'max_memory', 'слоты_m_2': 'm_2_slots', 'разъёмы_sata': 'sata_ports' };
+    const aliases: Record<string, string> = {
+      'сокет': 'socket', 'сокет_процессора': 'socket', 'тип': 'type', 'тип_памяти': 'memory_type', 'форм_фактор': 'form_factor',
+      'длина': 'length', 'высота': 'height', 'мощность': 'wattage', 'теплопакет': 'tdp', 'энергопотребление': 'tdp',
+      'максимальная_длина_видеокарты': 'max_video_card_length', 'максимальная_высота_кулера': 'max_cpu_cooler_height',
+      'поддерживаемые_платы': 'supported_motherboard_form_factors', 'совместимые_сокеты': 'supported_sockets',
+      'слоты_памяти': 'memory_slots', 'максимальный_объём_памяти': 'max_memory', 'слоты_m_2': 'm_2_slots',
+      'разъёмы_sata': 'sata_ports', 'интерфейс': 'interface', 'разъёмы_питания': 'power_connectors',
+      'слоты_pcie': 'pcie_slots', 'версия_pci_express': 'pcie_version', 'всего_pci_express_x16': 'pcie_x16_slots',
+      'спецификации_накопителей': 'storage_specifications',
+      'форм_фактор_блока_питания': 'supported_power_supply_form_factors',
+      'набор': 'module_count', 'рекомендуемый_блок_питания': 'recommended_psu_wattage',
+      'рассеиваемая_мощность_(tdp)': 'cooling_capacity', 'типоразмер_сжо': 'aio_radiator_size',
+      'поддерживаемые_размеры_сжо': 'supported_aio_radiator_sizes', 'метод_охлаждения': 'cooling_method',
+      'макс._длина_блока_питания': 'max_psu_length', 'отсеки_2.5_дюймов': 'internal_2_5_bays',
+      'отсеки_3.5_дюймов_(внутренние)': 'internal_3_5_bays',
+      'комбинированные_отсеки_2.5/3.5"': 'combined_2_5_3_5_bays',
+    };
     Object.entries(aliases).forEach(([from, to]) => { if (result[from] && !result[to]) result[to] = result[from]; });
     // Old Onliner records may contain a compact source fact such as
     // "2 ядра, 4 потока". Interpret it as structured data immediately, so
@@ -107,6 +138,174 @@ export class CompatibilityService {
     };
     check(m2, ['m_2_slots', 'm2_slots', 'nvme_slots'], 'M.2', 'storage-m2');
     check(sata, ['sata_ports', 'sata_slots'], 'SATA', 'storage-sata');
+  }
+  private gpuPcieCheck(gpu: Component | undefined, board: Component | undefined, findings: Finding[], value: (item: Component | undefined, ...keys: string[]) => string | undefined) {
+    if (!gpu || !board) return;
+    const gpuInterface = value(gpu, 'interface', 'pcie_interface');
+    if (!gpuInterface || !this.pcieGeneration(gpuInterface)) {
+      findings.push({ level: 'warning', rule: 'gpu-pcie', message: 'Нельзя проверить PCIe видеокарты: у видеокарты не указан интерфейс PCIe.' });
+      return;
+    }
+    const boardSlots = value(board, 'pcie_slots', 'pci_express_slots');
+    const x16Count = value(board, 'pcie_x16_slots', 'pci_express_x16_slots');
+    const hasX16 = /\bx\s*16\b/i.test(boardSlots ?? '') || this.number(x16Count) > 0;
+    if (!boardSlots && !x16Count) {
+      findings.push({ level: 'warning', rule: 'gpu-pcie', message: 'Нельзя проверить PCIe видеокарты: у материнской платы не указаны слоты PCIe x16.' });
+      return;
+    }
+    if (!hasX16) {
+      findings.push({ level: 'error', rule: 'gpu-pcie', message: 'На материнской плате не указан подходящий слот PCIe x16 для видеокарты.' });
+      return;
+    }
+    const gpuGeneration = this.pcieGeneration(gpuInterface);
+    const boardGeneration = this.pcieGeneration(value(board, 'pcie_version', 'pcie_slots') ?? '');
+    if (boardGeneration && gpuGeneration > boardGeneration) findings.push({ level: 'warning', rule: 'gpu-pcie-generation', message: `Видеокарта PCIe ${gpuGeneration.toFixed(1)} будет работать в режиме PCIe ${boardGeneration.toFixed(1)} материнской платы.` });
+  }
+  private storagePcieCheck(storages: Component[], board: Component | undefined, findings: Finding[], value: (item: Component | undefined, ...keys: string[]) => string | undefined) {
+    if (!board) return;
+    const boardInterface = value(board, 'm_2_interface', 'm2_interface', 'm_2_pcie', 'm2_pcie', 'storage_specifications', 'pcie_version', 'pcie_slots');
+    for (const storage of storages) {
+      const storageInterface = value(storage, 'interface', 'storage_interface', 'connection_interface');
+      const storageGeneration = this.pcieGeneration(storageInterface ?? '');
+      if (!storageGeneration) continue;
+      const boardGeneration = this.pcieGeneration(boardInterface ?? '');
+      if (!boardGeneration) {
+        findings.push({ level: 'warning', rule: `storage-pcie-${storage.id}`, message: 'Нельзя проверить поколение PCIe накопителя: у материнской платы не указана версия PCIe для M.2.' });
+      } else if (storageGeneration > boardGeneration) {
+        findings.push({ level: 'warning', rule: `storage-pcie-${storage.id}`, message: `Накопитель PCIe ${storageGeneration.toFixed(1)} будет работать в режиме PCIe ${boardGeneration.toFixed(1)} материнской платы.` });
+      }
+    }
+  }
+  private ramFormFactorCheck(ram: Component[], board: Component | undefined, findings: Finding[], value: (item: Component | undefined, ...keys: string[]) => string | undefined) {
+    if (!board) return;
+    for (const module of ram) {
+      const form = this.ramFormFactor(value(module, 'memory_form_factor', 'form_factor', 'type', 'memory_type') ?? '');
+      if (!form) {
+        findings.push({ level: 'warning', rule: `ram-form-factor-${module.id}`, message: 'Нельзя проверить форм-фактор оперативной памяти: у модуля не указан DIMM или SO-DIMM.' });
+      } else if (form === 'SO-DIMM') {
+        findings.push({ level: 'error', rule: `ram-form-factor-${module.id}`, message: 'Память SO-DIMM предназначена для ноутбуков и не подходит к настольной материнской плате с DIMM-слотами.' });
+      }
+    }
+  }
+  private storageCaseCheck(storages: Component[], pcCase: Component | undefined, findings: Finding[], value: (item: Component | undefined, ...keys: string[]) => string | undefined) {
+    if (!pcCase) return;
+    const drives2_5 = storages.filter((item) => /2[.,]5/.test(value(item, 'form_factor', 'drive_form_factor') ?? ''));
+    const drives3_5 = storages.filter((item) => /3[.,]5/.test(value(item, 'form_factor', 'drive_form_factor') ?? ''));
+    if (!drives2_5.length && !drives3_5.length) return;
+    const raw2_5 = value(pcCase, 'internal_2_5_bays', 'bays_2_5');
+    const raw3_5 = value(pcCase, 'internal_3_5_bays', 'bays_3_5');
+    const rawCombined = value(pcCase, 'combined_2_5_3_5_bays', 'combined_bays');
+    if (!raw2_5 && !raw3_5 && !rawCombined) {
+      findings.push({ level: 'warning', rule: 'storage-case-bays', message: 'Нельзя проверить места для накопителей: у корпуса не указано число отсеков 2,5 и 3,5 дюйма.' });
+      return;
+    }
+    const dedicated2_5 = this.number(raw2_5); const dedicated3_5 = this.number(raw3_5); const combined = this.number(rawCombined);
+    const requiredCombined = Math.max(0, drives2_5.length - dedicated2_5) + Math.max(0, drives3_5.length - dedicated3_5);
+    if (requiredCombined > combined) findings.push({ level: 'error', rule: 'storage-case-bays', message: `В корпусе недостаточно отсеков для накопителей: выбрано ${drives2_5.length} × 2,5″ и ${drives3_5.length} × 3,5″.` });
+  }
+  private psuFormFactorCheck(psu: Component | undefined, pcCase: Component | undefined, findings: Finding[], value: (item: Component | undefined, ...keys: string[]) => string | undefined) {
+    if (!psu || !pcCase) return;
+    const psuForm = value(psu, 'form_factor', 'power_supply_form_factor');
+    const supported = value(pcCase, 'supported_power_supply_form_factors', 'power_supply_form_factor', 'power_supply');
+    if (!psuForm || !supported) {
+      findings.push({ level: 'warning', rule: 'psu-case', message: 'Нельзя проверить форм-фактор блока питания и корпуса: в характеристиках недостаточно данных.' });
+    } else if (!this.includes(supported, psuForm)) {
+      findings.push({ level: 'error', rule: 'psu-case', message: `Корпус не поддерживает форм-фактор блока питания «${psuForm}».` });
+    }
+  }
+  private psuLengthCheck(psu: Component | undefined, pcCase: Component | undefined, findings: Finding[], value: (item: Component | undefined, ...keys: string[]) => string | undefined) {
+    if (!psu || !pcCase) return;
+    const length = this.number(value(psu, 'length', 'psu_length'));
+    const maximum = this.number(value(pcCase, 'max_psu_length', 'maximum_psu_length'));
+    if (!length || !maximum) {
+      findings.push({ level: 'warning', rule: 'psu-case-length', message: 'Нельзя проверить длину блока питания: в характеристиках недостаточно данных.' });
+    } else if (length > maximum) {
+      findings.push({ level: 'error', rule: 'psu-case-length', message: `Длина блока питания превышает доступное место в корпусе. (${length} мм > ${maximum} мм)` });
+    }
+  }
+  private coolerCapacityCheck(cpu: Component | undefined, cooler: Component | undefined, findings: Finding[], value: (item: Component | undefined, ...keys: string[]) => string | undefined) {
+    if (!cpu || !cooler) return;
+    const cpuTdp = this.number(value(cpu, 'tdp', 'power'));
+    const capacity = this.number(value(cooler, 'cooling_capacity', 'max_tdp', 'tdp'));
+    if (!cpuTdp || !capacity) {
+      findings.push({ level: 'warning', rule: 'cpu-cooler-tdp', message: 'Нельзя проверить мощность охлаждения: не указан TDP процессора или рассеиваемая мощность кулера.' });
+    } else if (capacity < cpuTdp) {
+      findings.push({ level: 'error', rule: 'cpu-cooler-tdp', message: `Кулер рассчитан на ${capacity} Вт, а TDP процессора составляет ${cpuTdp} Вт.` });
+    }
+  }
+  private aioCaseCheck(cooler: Component | undefined, pcCase: Component | undefined, findings: Finding[], value: (item: Component | undefined, ...keys: string[]) => string | undefined) {
+    if (!cooler || !pcCase) return;
+    const size = this.number(value(cooler, 'aio_radiator_size', 'radiator_size'));
+    const coolingType = value(cooler, 'cooling_method', 'type', 'aio_design') ?? '';
+    const isAio = Boolean(size) || /сжо|жидкост|aio/i.test(coolingType);
+    if (!isAio) return;
+    if (!size) {
+      findings.push({ level: 'warning', rule: 'aio-case', message: 'Нельзя проверить СЖО: у кулера не указан размер радиатора.' });
+      return;
+    }
+    const supported = value(pcCase, 'supported_aio_radiator_sizes', 'aio_radiator_sizes', 'aio_support');
+    if (!supported) {
+      findings.push({ level: 'warning', rule: 'aio-case', message: 'Нельзя проверить СЖО: у корпуса не указаны поддерживаемые размеры радиатора.' });
+    } else if (!this.supportsSize(supported, size)) {
+      findings.push({ level: 'error', rule: 'aio-case', message: `Корпус не поддерживает радиатор СЖО ${size} мм.` });
+    }
+  }
+  private gpuPowerConnectorCheck(gpu: Component | undefined, psu: Component | undefined, specs: Map<string, SpecMap>, findings: Finding[], value: (item: Component | undefined, ...keys: string[]) => string | undefined) {
+    if (!gpu || !psu) return;
+    const required = value(gpu, 'power_connectors', 'gpu_power_connectors');
+    if (!required) {
+      findings.push({ level: 'warning', rule: 'gpu-power-connectors', message: 'Нельзя проверить питание видеокарты: у видеокарты не указаны разъёмы питания.' });
+      return;
+    }
+    const requirements = this.powerConnectorRequirements(required);
+    if (!requirements.length) return;
+    const psuSpecs = specs.get(psu.id) ?? {};
+    const connectorKeys = Object.keys(psuSpecs).filter((key) => /^pcie_(?:6|6\+2|8)_pin$|^pcie_gen5$/i.test(key));
+    if (!connectorKeys.length) {
+      findings.push({ level: 'warning', rule: 'gpu-power-connectors', message: 'Нельзя проверить питание видеокарты: у блока питания не указаны разъёмы PCIe.' });
+      return;
+    }
+    let six = this.number(psuSpecs.pcie_6_pin);
+    let eight = this.number(psuSpecs.pcie_8_pin);
+    let universal = this.number(psuSpecs['pcie_6+2_pin']);
+    let gen5 = this.connectorCount(psuSpecs.pcie_gen5);
+    const consume = (kind: '6' | '8' | '12vhpwr') => {
+      if (kind === '12vhpwr') { if (gen5) { gen5--; return true; } return false; }
+      if (kind === '8') { if (eight) { eight--; return true; } if (universal) { universal--; return true; } return false; }
+      if (six) { six--; return true; } if (universal) { universal--; return true; } return false;
+    };
+    if (requirements.every(consume)) return;
+    findings.push({ level: 'error', rule: 'gpu-power-connectors', message: `Блоку питания не хватает разъёмов PCIe для видеокарты: требуется ${required}.` });
+  }
+  private gpuRecommendedPowerCheck(gpu: Component | undefined, psu: Component | undefined, findings: Finding[], value: (item: Component | undefined, ...keys: string[]) => string | undefined) {
+    if (!gpu || !psu) return;
+    const recommended = this.number(value(gpu, 'recommended_psu_wattage', 'recommended_power_supply'));
+    const output = this.number(value(psu, 'wattage'));
+    if (!recommended) return;
+    if (!output) {
+      findings.push({ level: 'warning', rule: 'gpu-recommended-power', message: 'Нельзя проверить рекомендуемую мощность видеокарты: у блока питания не заполнено поле мощности.' });
+    } else if (output < recommended) {
+      findings.push({ level: 'error', rule: 'gpu-recommended-power', message: `Видеокарта рекомендует блок питания от ${recommended} Вт, выбранный БП имеет ${output} Вт.` });
+    }
+  }
+  private powerConnectorRequirements(raw: string): Array<'6' | '8' | '12vhpwr'> {
+    if (/^(?:нет|no|none|не требуется)$/i.test(raw.trim())) return [];
+    const requirements: Array<'6' | '8' | '12vhpwr'> = [];
+    const pattern = /(?:(\d+)\s*(?:x|шт\.?)\s*)?(12v(?:hpwr|-2x6)|6\s*\+\s*2|8|6)\s*pin/gi;
+    for (const match of raw.matchAll(pattern)) {
+      const count = Number(match[1] ?? 1);
+      const kind = /^12v/i.test(match[2]) ? '12vhpwr' : /^6\s*\+/i.test(match[2]) || match[2] === '8' ? '8' : '6';
+      requirements.push(...Array.from({ length: Math.max(1, count) }, () => kind));
+    }
+    return requirements;
+  }
+  private connectorCount(value: string | undefined) { return /^(?:нет|no|none)$/i.test(value?.trim() ?? '') ? 0 : Math.max(1, this.number(value)); }
+  private moduleCount(value: string | undefined) { return Math.max(1, this.number(value)); }
+  private ramFormFactor(value: string) { return /so[-\s]?dimm/i.test(value) ? 'SO-DIMM' : /\bdimm\b/i.test(value) ? 'DIMM' : ''; }
+  private supportsSize(list: string, size: number) { return new RegExp(`(?:^|[^0-9])${size}(?:\\s*мм)?(?:$|[^0-9])`, 'i').test(list); }
+  private pcieGeneration(value: string) {
+    const explicit = value.match(/(?:pcie|pci\s*express)\s*(?:x\s*\d+\s*)?([3-6](?:\.\d)?)/i)?.[1] ?? value.match(/\b([3-6]\.\d)\b/)?.[1];
+    return explicit ? Number(explicit) : 0;
   }
   private sizeCheck(a: Component | undefined, aKeys: string[], b: Component | undefined, bKeys: string[], rule: string, message: string, actualLabel: string, maximumLabel: string, findings: Finding[], value: (item: Component | undefined, ...keys: string[]) => string | undefined) { if (!a || !b) return; const actual = this.number(value(a, ...aKeys)); const maximum = this.number(value(b, ...bKeys)); if (!actual || !maximum) { const missing = [!actual && actualLabel, !maximum && maximumLabel].filter(Boolean).join(' и '); findings.push({ level: 'warning', rule, message: `Нельзя проверить габариты: не указана ${missing}.` }); } else if (actual > maximum) findings.push({ level: 'error', rule, message: `${message} (${actual} мм > ${maximum} мм)` }); }
 }

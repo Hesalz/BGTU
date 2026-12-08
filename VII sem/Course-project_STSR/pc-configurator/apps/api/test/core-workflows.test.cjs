@@ -24,7 +24,7 @@ function authFixture() {
     },
   };
   const jwt = { signAsync: async (payload) => `signed:${payload.sub}:${payload.role}` };
-  return { service: new AuthService(repo, jwt), users };
+  return { service: new AuthService(repo, jwt, { publish: () => undefined }), users };
 }
 
 test('registration normalizes email, hashes password and issues USER token', async () => {
@@ -81,7 +81,7 @@ function configurationFixture() {
     delete: async ({ configurationId }) => { for (let index = itemRows.length - 1; index >= 0; index--) if (itemRows[index].configurationId === configurationId) itemRows.splice(index, 1); },
   };
   const components = { find: async ({ where }) => available.filter((item) => where.id.value.includes(item.id)) };
-  return { service: new ConfigurationsService(configurations, items, components), rows, itemRows };
+  return { service: new ConfigurationsService(configurations, items, components, { publish: () => undefined }), rows, itemRows };
 }
 
 test('saving a build preserves repeated components and calculates totals', async () => {
@@ -165,6 +165,64 @@ test('missing catalog component is reported as incompatible', async () => {
   const result = await compatibilityFixture([cpu]).check(['cpu', 'missing']);
   assert.equal(result.status, 'incompatible');
   assert.ok(result.findings.some((finding) => finding.rule === 'catalog'));
+});
+
+test('PCIe, GPU power connectors and PSU form factor produce explained conflicts', async () => {
+  const item = (id, slug, specifications) => ({
+    id,
+    categoryEntity: { slug },
+    specificationEntries: Object.entries(specifications).map(([key, value]) => ({ key, valueJson: JSON.stringify(value) })),
+  });
+  const result = await compatibilityFixture([
+    item('gpu', 'gpu', { interface: 'PCI Express x16 4.0', power_connectors: '2x8 pin', tdp: 200 }),
+    item('board', 'motherboard', { pcie_slots: '1xPCIe x1 3.0', pcie_version: '3.0' }),
+    item('psu', 'psu', { wattage: 700, form_factor: 'ATX', 'PCIe 6+2 pin': 1 }),
+    item('case', 'case', { supported_power_supply_form_factors: 'SFX' }),
+  ]).check(['gpu', 'board', 'psu', 'case']);
+  assert.equal(result.status, 'incompatible');
+  assert.ok(result.findings.some((finding) => finding.rule === 'gpu-pcie' && finding.level === 'error'));
+  assert.ok(result.findings.some((finding) => finding.rule === 'gpu-power-connectors' && finding.level === 'error'));
+  assert.ok(result.findings.some((finding) => finding.rule === 'psu-case' && finding.level === 'error'));
+});
+
+test('a newer PCIe storage is reported as operating at the board generation', async () => {
+  const item = (id, slug, specifications) => ({
+    id,
+    categoryEntity: { slug },
+    specificationEntries: Object.entries(specifications).map(([key, value]) => ({ key, valueJson: JSON.stringify(value) })),
+  });
+  const result = await compatibilityFixture([
+    item('board', 'motherboard', { m_2_slots: 1, pcie_version: '3.0' }),
+    item('storage', 'storage', { interface: 'PCI Express 4.0 x4' }),
+  ]).check(['board', 'storage']);
+  assert.equal(result.status, 'needs-data');
+  assert.ok(result.findings.some((finding) => finding.rule === 'storage-pcie-storage' && finding.message.includes('PCIe 3.0')));
+});
+
+test('memory kits and selected quantities consume the corresponding number of RAM slots', async () => {
+  const item = (id, slug, specifications) => ({ id, categoryEntity: { slug }, specificationEntries: Object.entries(specifications).map(([key, value]) => ({ key, valueJson: JSON.stringify(value) })) });
+  const result = await compatibilityFixture([
+    item('board', 'motherboard', { memory_slots: 3, memory_type: 'DDR5' }),
+    item('ram', 'ram', { memory_type: 'DDR5', module_count: '2 модуля', capacity: 32, type: 'DDR5 DIMM' }),
+  ]).check(['board', 'ram', 'ram']);
+  assert.ok(result.findings.some((finding) => finding.rule === 'memory-slots' && finding.message.includes('4')));
+});
+
+test('RAM form, cooling, AIO, drive bays, PSU length and GPU recommendation are checked', async () => {
+  const item = (id, slug, specifications) => ({ id, categoryEntity: { slug }, specificationEntries: Object.entries(specifications).map(([key, value]) => ({ key, valueJson: JSON.stringify(value) })) });
+  const result = await compatibilityFixture([
+    item('cpu', 'cpu', { socket: 'AM5', tdp: 250 }),
+    item('board', 'motherboard', { socket: 'AM5', memory_slots: 4, memory_type: 'DDR5' }),
+    item('ram', 'ram', { memory_type: 'DDR5', type: 'DDR5 SO-DIMM', module_count: 1, capacity: 16 }),
+    item('cooler', 'cooling', { socket: 'AM5', cooling_capacity: 200, aio_radiator_size: 360, cooling_method: 'жидкостное' }),
+    item('gpu', 'gpu', { recommended_psu_wattage: 750, power_connectors: 'нет', tdp: 120 }),
+    item('psu', 'psu', { wattage: 650, form_factor: 'ATX', length: 180 }),
+    item('case', 'case', { supported_power_supply_form_factors: 'ATX', max_psu_length: 160, supported_aio_radiator_sizes: '240', internal_2_5_bays: 1 }),
+    item('drive', 'storage', { form_factor: '2.5"', interface: 'SATA 3.0' }),
+  ]).check(['cpu', 'board', 'ram', 'cooler', 'gpu', 'psu', 'case', 'drive', 'drive']);
+  for (const rule of ['ram-form-factor-ram', 'cpu-cooler-tdp', 'aio-case', 'storage-case-bays', 'psu-case-length', 'gpu-recommended-power']) {
+    assert.ok(result.findings.some((finding) => finding.rule === rule && finding.level === 'error'), `Expected ${rule}`);
+  }
 });
 
 function context(request) {

@@ -6,6 +6,7 @@ import { Configuration } from '../configurations/configuration.entity';
 import { Component } from '../components/entities/component.entity';
 import { Category } from '../components/entities/category.entity';
 import { CreateCategoryDto, UpdateCategoryDto } from './admin.dto';
+import { RealtimeEventsService } from '../realtime/realtime-events.service';
 
 @Injectable()
 export class AdminService {
@@ -14,6 +15,7 @@ export class AdminService {
     @InjectRepository(Configuration) private readonly configurations: Repository<Configuration>,
     @InjectRepository(Component) private readonly components: Repository<Component>,
     @InjectRepository(Category) private readonly categories: Repository<Category>,
+    private readonly events: RealtimeEventsService,
   ) {}
 
   async usersList() {
@@ -33,7 +35,10 @@ export class AdminService {
       throw new BadRequestException('Нельзя снять роль с последнего администратора');
     }
     user.role = role;
-    return this.users.save(user).then((saved) => ({ id: saved.id, email: saved.email, displayName: saved.displayName, role: saved.role }));
+    const saved = await this.users.save(user);
+    this.events.publish('administration');
+    this.events.publish('profile', saved.id);
+    return { id: saved.id, email: saved.email, displayName: saved.displayName, role: saved.role };
   }
 
   async configurationsList() {
@@ -55,13 +60,17 @@ export class AdminService {
     const categories = await this.categories.find({ where: { id: In(ids) } });
     if (categories.length !== ids.length) throw new BadRequestException('Категория не найдена');
     await Promise.all(ids.map((id, index) => this.categories.update(id, { displayOrder: index })));
-    return this.categoriesList();
+    const result = await this.categoriesList();
+    this.events.publish('categories');
+    return result;
   }
 
   async createCategory(dto: CreateCategoryDto) {
     const slug = dto.slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
     if (!slug) throw new BadRequestException('Укажите корректный системный идентификатор');
-    return this.categories.save(this.categories.create({ slug, name: dto.name.trim(), description: dto.description?.trim() || null }));
+    const result = await this.categories.save(this.categories.create({ slug, name: dto.name.trim(), description: dto.description?.trim() || null }));
+    this.events.publish('categories');
+    return result;
   }
 
   async updateCategory(id: string, dto: UpdateCategoryDto) {
@@ -69,7 +78,9 @@ export class AdminService {
     if (!category) throw new NotFoundException('Категория не найдена');
     if (dto.name !== undefined) category.name = dto.name.trim();
     if (dto.description !== undefined) category.description = dto.description.trim() || null;
-    return this.categories.save(category);
+    const result = await this.categories.save(category);
+    this.events.publish('categories');
+    return result;
   }
 
   async removeCategory(id: string) {
@@ -77,6 +88,7 @@ export class AdminService {
     if (!category) throw new NotFoundException('Категория не найдена');
     if (await this.components.count({ where: { categoryId: id } })) throw new BadRequestException('Нельзя удалить категорию, пока в ней есть комплектующие');
     await this.categories.remove(category);
+    this.events.publish('categories');
   }
 
   private lowestPrice(component: Component) {

@@ -15,6 +15,7 @@ import { IcecatSpecificationsService } from './icecat-specifications.service';
 import { OnlinerPartNumbersService } from './onliner-part-numbers.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { AdminGuard } from '../auth/roles.guard';
+import { RealtimeEventsService } from '../realtime/realtime-events.service';
 
 @Controller('components')
 export class ComponentsController {
@@ -25,7 +26,7 @@ export class ComponentsController {
   private specificationsEnrichmentCancelRequested = false;
   private specificationsEnrichmentStage: 'onliner-part-numbers' | 'opendb' | 'icecat-specifications' = 'onliner-part-numbers';
 
-  constructor(private readonly componentsService: ComponentsService, private readonly compatibilityService: CompatibilityService, private readonly catalogDataImport: CatalogDataImportService, private readonly onlinerDirectImport: OnlinerDirectImportService, private readonly icecatImages: IcecatImagesService, private readonly onlinerPartNumbers: OnlinerPartNumbersService, private readonly openDb: OpenDbImportService, private readonly icecatSpecifications: IcecatSpecificationsService) {}
+  constructor(private readonly componentsService: ComponentsService, private readonly compatibilityService: CompatibilityService, private readonly catalogDataImport: CatalogDataImportService, private readonly onlinerDirectImport: OnlinerDirectImportService, private readonly icecatImages: IcecatImagesService, private readonly onlinerPartNumbers: OnlinerPartNumbersService, private readonly openDb: OpenDbImportService, private readonly icecatSpecifications: IcecatSpecificationsService, private readonly events: RealtimeEventsService) {}
 
   @Get()
   findAll(@Query() filters: QueryComponentsDto) {
@@ -37,23 +38,36 @@ export class ComponentsController {
     return this.compatibilityService.check(dto.componentIds);
   }
 
+  @Get('filter-options')
+  filterOptions(@Query('categoryId', ParseUUIDPipe) categoryId: string) {
+    return this.componentsService.filterOptions(categoryId);
+  }
+
   @Post('import/catalog-data')
   @UseGuards(JwtAuthGuard, AdminGuard)
-  importCatalogData(@Body() dto: ImportCatalogDataDto) {
-    return this.catalogDataImport.import(dto);
+  async importCatalogData(@Body() dto: ImportCatalogDataDto) {
+    const result = await this.catalogDataImport.import(dto);
+    this.events.publish('catalog');
+    return result;
   }
 
   @Post('import/catalog-file')
   @UseGuards(JwtAuthGuard, AdminGuard)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
-  importCatalogFile(@UploadedFile() file: { originalname: string; mimetype: string; buffer: Buffer } | undefined, @Body('source') source?: string) {
+  async importCatalogFile(@UploadedFile() file: { originalname: string; mimetype: string; buffer: Buffer } | undefined, @Body('source') source?: string) {
     if (!file) throw new BadRequestException('Выберите CSV- или XLSX-файл прайс-листа.');
-    return this.catalogDataImport.importFile(file, source);
+    const result = await this.catalogDataImport.importFile(file, source);
+    this.events.publish('catalog');
+    return result;
   }
 
   @Post('import/onliner-catalog')
   @UseGuards(JwtAuthGuard, AdminGuard)
-  importOnlinerCatalog() { return this.onlinerDirectImport.importCatalog(); }
+  async importOnlinerCatalog() {
+    const result = await this.onlinerDirectImport.importCatalog();
+    this.events.publish('catalog');
+    return result;
+  }
 
   @Get('import/onliner-catalog/status')
   @UseGuards(JwtAuthGuard, AdminGuard)
@@ -70,8 +84,10 @@ export class ComponentsController {
 
   @Post('import/icecat-images')
   @UseGuards(JwtAuthGuard, AdminGuard)
-  importIcecatImages() {
-    return this.icecatImages.enrichImages();
+  async importIcecatImages() {
+    const result = await this.icecatImages.enrichImages();
+    this.events.publish('catalog');
+    return result;
   }
 
   @Get('import/icecat-images/status')
@@ -110,6 +126,7 @@ export class ComponentsController {
       return { onlinerPartNumbers, openDb, icecat };
     } finally {
       this.specificationsEnrichmentRunning = false;
+      this.events.publish('catalog');
     }
   }
 
@@ -148,6 +165,7 @@ export class ComponentsController {
       return { icecat, cancelled: this.enrichmentCancelRequested };
     } finally {
       this.enrichmentRunning = false;
+      this.events.publish('catalog');
     }
   }
 

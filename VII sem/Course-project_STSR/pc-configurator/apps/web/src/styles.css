@@ -130,7 +130,7 @@ button {
   display: block;
 }
 .api-indicator strong {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
 }
 .api-indicator small {
@@ -291,6 +291,27 @@ h2 em {
   cursor: wait;
   transform: none;
 }
+.clear-build-button {
+  margin: 10px 0 0 10px;
+  color: #dba1a5;
+  border-color: #704247;
+}
+.clear-build-button:hover:not(:disabled) {
+  color: #ffd5d8;
+  border-color: #a94c54;
+  background: #321f22;
+}
+.clear-build-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (max-width: 520px) {
+  .clear-build-button {
+    display: flex;
+    width: 100%;
+    margin-left: 0;
+  }
+}
 .hero-graphic {
   position: absolute;
   width: 390px;
@@ -411,7 +432,7 @@ h2 em {
   border: 0;
   background: none;
   color: #c4c4c4;
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
   padding: 8px 0;
 }
@@ -586,18 +607,17 @@ h2 em {
 .compatibility-finding + .compatibility-finding {
   margin-top: 8px;
 }
-.compatibility-incompatible,
 .compatibility-error {
   border-color: #9b3c43;
   background: #321f22;
   color: #ffb7bc;
 }
-.compatibility-needs-data {
+.compatibility-warning {
   border-color: #806a38;
   background: #302a1e;
   color: #e8cd8d;
 }
-.compatibility-compatible {
+.compatibility-info {
   border-color: #3d7656;
   background: #1d3025;
   color: #b4e1c4;
@@ -721,7 +741,16 @@ h2 em {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin: 28px 0 18px;
+  padding-right: 28px;
+  color: #f4f4f4;
+  font-size: 13px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23d8d8d8' d='M1 1.5 6 6.5l5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 4px center;
+  cursor: pointer;
 }
+.catalog-toolbar .catalog-spec-filter select option { background: #202020; color: #f4f4f4; }
 .catalog-toolbar > * { width: 100%; height: 50px; min-height: 50px; }
 .catalog-toolbar input,
 .catalog-toolbar select,
@@ -747,6 +776,7 @@ h2 em {
 }
 .catalog-search {
   display: flex;
+  grid-column: span 2;
   align-items: center;
   gap: 10px;
   border: 1px solid #454545;
@@ -755,7 +785,39 @@ h2 em {
   padding-left: 12px;
   color: #aaa;
 }
-.catalog-search input { height: auto; min-height: 0; }
+.catalog-search svg { flex: 0 0 auto; }
+.catalog-search input { flex: 1 1 0; height: auto; min-width: 0; min-height: 0; }
+.catalog-spec-filter {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 10px;
+  border: 1px solid #343434;
+  border-radius: 8px;
+  background: #202020;
+  color: #aaa;
+  font-size: 11px;
+}
+.catalog-toolbar .catalog-spec-filter input,
+.catalog-toolbar .catalog-spec-filter select {
+  min-height: 0;
+  padding: 2px 28px 2px 0;
+  border: 0;
+  border-bottom: 1px solid #514243;
+  border-radius: 0;
+  background: transparent;
+  color: #f4f4f4;
+  font-size: 13px;
+}
+.catalog-toolbar .catalog-spec-filter select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23d8d8d8' d='M1 1.5 6 6.5l5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 4px center;
+  cursor: pointer;
+}
+.catalog-toolbar .catalog-spec-filter select option { background: #202020; color: #f4f4f4; }
 .catalog-filter-hint {
   display: flex;
   align-items: center;
@@ -776,7 +838,7 @@ h2 em {
 .catalog-toolbar .dual-range input[type="range"]::-moz-range-thumb { width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; pointer-events: auto; background: var(--red); cursor: grab; }
 .manufacturer-filter { position: relative; }
 .manufacturer-filter > button, .catalog-price-filter { width: 100%; height: 50px; min-height: 50px; box-sizing: border-box; border: 1px solid #343434; border-radius: 8px; color: #fff; background: #202020; font: inherit; }
-.manufacturer-filter > button { padding: 10px 13px; text-align: left; cursor: pointer; }
+.manufacturer-filter > button { padding: 10px 13px; text-align: left; cursor: pointer; font-size: 13px; }
 .manufacturer-options { position: absolute; z-index: 12; top: calc(100% + 6px); left: 0; right: 0; max-height: 250px; overflow: auto; padding: 8px; border: 1px solid #4b3839; border-radius: 8px; background: #201b1c; box-shadow: 0 12px 28px rgba(0,0,0,.35); }
 .manufacturer-options label { display: flex; align-items: center; gap: 8px; padding: 7px; color: #ddd; font-size: 12px; cursor: pointer; }
 .manufacturer-options input { width: auto; padding: 0; accent-color: var(--red); }
@@ -997,6 +1059,17 @@ h2 em {
 .admin-row strong {
   font-size: 11px;
   color: #eee;
+}
+.admin-configuration-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 142px 88px;
+  align-items: center;
+}
+.admin-configuration-row > strong {
+  min-width: 0;
+  justify-self: end;
+  text-align: right;
+  white-space: nowrap;
 }
 .admin-row small {
   margin-top: 4px;
@@ -1267,6 +1340,9 @@ h2 em {
 @media (max-width: 560px) {
   .catalog-toolbar {
     grid-template-columns: 1fr;
+  }
+  .catalog-search {
+    grid-column: span 1;
   }
   .component-row {
     grid-template-columns: 52px minmax(0, 1fr);
@@ -2789,6 +2865,8 @@ html {
   .admin-header-actions .text-button { white-space: normal; }
   .admin-grid { grid-template-columns: 1fr; }
   .admin-row, .admin-list:has(.admin-row select) .admin-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .admin-configuration-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .admin-configuration-row > strong { justify-self: end; }
   .admin-list:has(.admin-row select) .admin-row select { grid-column: 1; grid-row: 2; }
   .admin-list:has(.admin-row select) .admin-row .outline-button { grid-column: 2; grid-row: 2; }
   .reference-actions { flex-wrap: wrap; justify-content: flex-end; }
@@ -2889,3 +2967,126 @@ html, body, .app-shell { max-width: 100%; overflow-x: hidden; }
 .enrichment-cancel:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .enrichment-progress-track { height: 7px; margin-top: 10px; overflow: hidden; border-radius: 8px; background: #3a3031; }
 .enrichment-progress-track span { display: block; height: 100%; background: var(--red); transition: width .3s ease; }
+
+/* Narrow content can occur before the viewport reaches the mobile breakpoint
+   (for example with a side panel or browser zoom). Keep these cards readable
+   according to the usable width, not only the device width. */
+.saved-config-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+}
+.saved-config-card > div:first-child,
+.saved-config-card strong,
+.category-copy,
+.category-card strong {
+  min-width: 0;
+}
+.category-card strong {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 980px) {
+  /* At this width the desktop sidebar leaves too little room for cards. */
+  .sidebar {
+    position: static;
+    width: auto;
+    height: auto;
+    padding: 16px 20px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand {
+    margin: 0;
+  }
+  .brand-mark {
+    font-size: 27px;
+  }
+  .brand-caption {
+    font-size: 7px;
+  }
+  .side-label,
+  .nav-link,
+  .sidebar-bottom {
+    display: none;
+  }
+  .main-content {
+    margin-left: 0;
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .topbar {
+    height: 56px;
+  }
+  .category-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .saved-config-list {
+    grid-template-columns: 1fr;
+  }
+  .saved-config-card {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .saved-config-actions {
+    width: 100%;
+  }
+  .saved-config-actions .outline-button,
+  .saved-config-actions .text-button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+@media (max-width: 560px) {
+  .category-grid {
+    grid-template-columns: 1fr;
+  }
+  .category-card {
+    min-height: 108px;
+  }
+}
+
+/* The price and remove control have fixed usable sizes. On a narrow panel,
+   reserve a full first row for the product name instead of squeezing it into
+   a few pixels beside those controls. */
+@media (max-width: 980px) {
+  .build-category-slot {
+    display: block;
+    gap: 7px;
+  }
+  .build-category-name {
+    display: block;
+    margin-bottom: 7px;
+  }
+  .build-category-items {
+    width: 100%;
+  }
+  .build-slot-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    width: 100%;
+    gap: 8px;
+  }
+  .build-slot-item .selected-component-name {
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 0;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .build-slot-item .component-quantity {
+    order: 2;
+    margin-right: auto;
+  }
+  .build-slot-item strong {
+    order: 3;
+    min-width: 0;
+    margin-left: auto;
+    font-size: 12px;
+  }
+  .build-slot-item > button:last-child {
+    order: 4;
+    flex: 0 0 24px;
+  }
+}

@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsBoolean, IsNumber, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
 
 export class QueryComponentsDto {
   @IsOptional() @Type(() => Boolean) @IsBoolean()
@@ -36,4 +36,17 @@ export class QueryComponentsDto {
   @IsOptional()
   @IsString()
   manufacturer?: string;
+
+  /** JSON object of canonical specification key → requested text value. */
+  @IsOptional()
+  @IsString()
+  specificationFilters?: string;
+
+  @IsOptional()
+  @IsString()
+  manufacturers?: string;
+
+  @IsOptional()
+  @IsIn(['name', 'price-asc', 'price-desc'])
+  sort?: 'name' | 'price-asc' | 'price-desc';
 }

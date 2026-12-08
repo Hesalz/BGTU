@@ -5,12 +5,14 @@ import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
 import { User } from './user.entity';
 import { LoginDto, RegisterDto, UpdateProfileDto } from './dto';
+import { RealtimeEventsService } from '../realtime/realtime-events.service';
 
 @Injectable()
 export class AuthService implements OnModuleInit {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly jwt: JwtService,
+    private readonly events: RealtimeEventsService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -35,6 +37,7 @@ export class AuthService implements OnModuleInit {
     const displayName = dto.displayName?.trim() || email.split('@')[0];
     const user = this.users.create({ email, displayName, passwordHash: await bcrypt.hash(dto.password, 12), role: 'USER' });
     await this.users.save(user);
+    this.events.publish('administration');
     return this.issueToken(user);
   }
 
@@ -68,6 +71,8 @@ export class AuthService implements OnModuleInit {
     if (dto.newPassword) user.passwordHash = await bcrypt.hash(dto.newPassword, 12);
     if (dto.avatarUrl !== undefined) user.avatarUrl = dto.avatarUrl || null;
     await this.users.save(user);
+    this.events.publish('profile', userId);
+    this.events.publish('administration');
     return this.issueToken(user);
   }
 

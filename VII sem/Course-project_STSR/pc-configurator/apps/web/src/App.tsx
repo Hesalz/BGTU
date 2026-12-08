@@ -71,6 +71,11 @@ type AuthUser = {
   role: "USER" | "ADMIN";
 };
 
+type RealtimeChange = {
+  resource: "catalog" | "categories" | "configurations" | "profile" | "administration";
+  ownerId?: string;
+};
+
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 type SavedConfiguration = {
   id: string;
@@ -129,6 +134,7 @@ type CharacteristicFilter = {
   labels: RegExp;
   fromPower?: boolean;
 };
+type SpecificationFilter = { key: string; label: string; placeholder: string };
 
 const enrichmentStageLabels: Record<string, string> = {
   icecat: 'Изображения Icecat / Onliner',
@@ -179,6 +185,45 @@ const characteristicFilters: Record<string, CharacteristicFilter> = {
     unit: "мм",
     labels: /максимальн.*длин.*видеокарт/i,
   },
+};
+
+const categorySpecificationFilters: Record<string, SpecificationFilter[]> = {
+  cpu: [
+    { key: "socket", label: "Сокет", placeholder: "AM5, AM4, LGA1700" },
+    { key: "memory_type", label: "Тип памяти", placeholder: "DDR5" },
+  ],
+  motherboard: [
+    { key: "socket", label: "Сокет", placeholder: "AM5, LGA1851" },
+    { key: "memory_type", label: "Тип памяти", placeholder: "DDR5" },
+    { key: "form_factor", label: "Форм-фактор", placeholder: "ATX, Micro-ATX" },
+  ],
+  gpu: [
+    { key: "memory_type", label: "Тип памяти", placeholder: "GDDR6" },
+    { key: "interface", label: "Интерфейс", placeholder: "PCI Express 4.0" },
+    { key: "power_connectors", label: "Питание", placeholder: "8 pin, 12VHPWR" },
+  ],
+  ram: [
+    { key: "memory_type", label: "Тип памяти", placeholder: "DDR5, DDR4" },
+    { key: "form_factor", label: "Форм-фактор", placeholder: "DIMM, SO-DIMM" },
+  ],
+  storage: [
+    { key: "storage_type", label: "Тип накопителя", placeholder: "SSD, HDD" },
+    { key: "form_factor", label: "Форм-фактор", placeholder: "M.2, 2.5\"" },
+    { key: "interface", label: "Интерфейс", placeholder: "PCI Express, SATA" },
+  ],
+  cooling: [
+    { key: "supported_sockets", label: "Сокет", placeholder: "AM5, LGA1700" },
+    { key: "cooling_method", label: "Тип охлаждения", placeholder: "воздушное, жидкостное" },
+  ],
+  psu: [
+    { key: "form_factor", label: "Форм-фактор", placeholder: "ATX, SFX" },
+    { key: "modular", label: "Модульный", placeholder: "да" },
+  ],
+  case: [
+    { key: "form_factor", label: "Тип корпуса", placeholder: "Mid Tower" },
+    { key: "supported_motherboard_form_factors", label: "Платы", placeholder: "ATX, Micro-ATX" },
+    { key: "supported_power_supply_form_factors", label: "БП", placeholder: "ATX, SFX" },
+  ],
 };
 
 const specificationLabels: Record<string, string> = {
@@ -723,6 +768,8 @@ function App() {
   const [characteristicMin, setCharacteristicMin] = useState("");
   const [characteristicMax, setCharacteristicMax] = useState("");
   const [manufacturerFilters, setManufacturerFilters] = useState<string[]>([]);
+  const [specificationFilters, setSpecificationFilters] = useState<Record<string, string>>({});
+  const [specificationFilterOptions, setSpecificationFilterOptions] = useState<Record<string, string[]>>({});
   const [manufacturerMenuOpen, setManufacturerMenuOpen] = useState(false);
   const [catalogSort, setCatalogSort] = useState<'name' | 'price-asc' | 'price-desc'>('name');
   const [minPrice, setMinPrice] = useState("");
@@ -766,6 +813,11 @@ function App() {
   const [compatibility, setCompatibility] =
     useState<CompatibilityResult | null>(null);
   const [compatibilityError, setCompatibilityError] = useState("");
+  const catalogSyncRef = useRef<() => void>(() => undefined);
+  const selectedComponentsSyncRef = useRef<() => void>(() => undefined);
+  const configurationsSyncRef = useRef<() => void>(() => undefined);
+  const profileSyncRef = useRef<() => void>(() => undefined);
+  const administrationSyncRef = useRef<() => void>(() => undefined);
   const [configurationName, setConfigurationName] = useState("Моя сборка");
   const [savedConfigurations, setSavedConfigurations] = useState<
     SavedConfiguration[]
@@ -785,8 +837,8 @@ function App() {
     pendingConfigurationConfirmation,
     setPendingConfigurationConfirmation,
   ] = useState<{
-    action: "delete" | "replace";
-    configuration: SavedConfiguration;
+    action: "delete" | "replace" | "clear";
+    configuration?: SavedConfiguration;
   } | null>(null);
   const [configurationMessage, setConfigurationMessage] = useState("");
   const [configurationBusy, setConfigurationBusy] = useState(false);
@@ -796,6 +848,7 @@ function App() {
   const [onlinerProgress, setOnlinerProgress] = useState<{ processed: number; total: number; inserted?: number; updatedPrices: number; skipped: number; failed: number; stage?: string; estimatedRemainingSeconds?: number; addedImages?: number; notFound?: number; accessDenied?: number; noPartNumber?: number; noImages?: number; unchanged?: number; lastMessage?: string } | null>(null);
   const importTimingRef = useRef<{ stage: string; startedAt: number } | null>(null);
   const importObservedRunningRef = useRef(false);
+  const catalogRequestRef = useRef(0);
   const [importMessage, setImportMessage] = useState("");
   const [catalogDataImportOpen, setCatalogDataImportOpen] = useState(false);
   const [catalogDataSource, setCatalogDataSource] = useState("");
@@ -818,11 +871,14 @@ function App() {
   const activeCharacteristicFilter = activeCategory
     ? characteristicFilters[activeCategory.slug]
     : undefined;
+  const activeSpecificationFilters = activeCategory
+    ? categorySpecificationFilters[activeCategory.slug] ?? []
+    : [];
+  const specificationFiltersToken = JSON.stringify(specificationFilters);
   const categoryComponents = useMemo(() => categoryId
     ? components.filter((item) => item.categoryId === categoryId || item.categoryEntity?.id === categoryId || item.category === activeCategory?.slug)
     : components, [components, categoryId, activeCategory?.slug]);
-  const manufacturers = useMemo(() => [...new Set(categoryComponents.map((item) => item.manufacturer).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, 'ru')), [categoryComponents]);
+  const manufacturers = specificationFilterOptions.manufacturer ?? [];
   const characteristicBounds = useMemo(() => {
     const filter = activeCharacteristicFilter;
     if (!filter) return { min: 0, max: 0 };
@@ -847,7 +903,7 @@ function App() {
       );
       return Number.isFinite(numeric) && (characteristicMin === '' || numeric >= Number(characteristicMin)) && (characteristicMax === '' || numeric <= Number(characteristicMax));
     });
-    return [...result].sort((a, b) => catalogSort === 'price-asc' ? (a.price ?? Infinity) - (b.price ?? Infinity) : catalogSort === 'price-desc' ? (b.price ?? -Infinity) - (a.price ?? -Infinity) : `${a.manufacturer} ${a.model}`.localeCompare(`${b.manufacturer} ${b.model}`, 'ru'));
+    return result;
   }, [
     categoryComponents,
     activeCharacteristicFilter,
@@ -862,14 +918,16 @@ function App() {
   );
   const visibleComponents = filteredComponents;
 
-  function goToCatalogPage(page: number) {
+  function goToCatalogPage(page: number, scrollToTop = false) {
     const nextPage = Math.min(Math.max(Math.trunc(page), 1), catalogPageCount);
     if (nextPage === catalogPage) return;
     setCatalogPage(nextPage);
-    document.getElementById("catalog-pagination-top")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
+    if (scrollToTop) {
+      document.getElementById("catalog-pagination-top")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }
   }
 
   useEffect(() => {
@@ -1316,12 +1374,26 @@ function App() {
     setCharacteristicMin("");
     setCharacteristicMax("");
     setManufacturerFilters([]);
+    setSpecificationFilters({});
     setManufacturerMenuOpen(false);
   }, [categoryId]);
 
   useEffect(() => {
+    if (!categoryId) {
+      setSpecificationFilterOptions({});
+      return;
+    }
+    let active = true;
+    void fetch(`/api/v1/components/filter-options?categoryId=${encodeURIComponent(categoryId)}`)
+      .then((response) => (response.ok ? response.json() : {}))
+      .then((options) => { if (active) setSpecificationFilterOptions(options as Record<string, string[]>); })
+      .catch(() => { if (active) setSpecificationFilterOptions({}); });
+    return () => { active = false; };
+  }, [categoryId]);
+
+  useEffect(() => {
     setCatalogPage(1);
-  }, [search, categoryId, characteristicMin, characteristicMax, manufacturerFilters, catalogSort, minPrice, maxPrice]);
+  }, [search, categoryId, characteristicMin, characteristicMax, manufacturerFilters, specificationFiltersToken, catalogSort, minPrice, maxPrice]);
 
   useEffect(() => {
     if (catalogPage > catalogPageCount) setCatalogPage(catalogPageCount);
@@ -1376,6 +1448,11 @@ function App() {
         : [...current, item],
     );
     setConfigurationMessage("");
+  }
+
+  function clearCurrentBuild() {
+    if (!selectedComponents.length) return;
+    setPendingConfigurationConfirmation({ action: 'clear' });
   }
 
   function setComponentQuantity(item: ComponentItem, quantity: number) {
@@ -1504,9 +1581,15 @@ function App() {
   function confirmPendingConfigurationAction() {
     if (!pendingConfigurationConfirmation || configurationBusy) return;
     const pending = pendingConfigurationConfirmation;
-    if (pending.action === "delete") {
+    if (pending.action === "delete" && pending.configuration) {
       void deleteSavedConfiguration(pending.configuration.id);
-    } else {
+    } else if (pending.action === "clear") {
+      setSelectedComponents([]);
+      setCompatibility(null);
+      setCompatibilityError("");
+      setConfigurationMessage("");
+      setPendingConfigurationConfirmation(null);
+    } else if (pending.configuration) {
       setPendingConfigurationConfirmation(null);
       void saveConfiguration(pending.configuration);
     }
@@ -1714,6 +1797,7 @@ function App() {
   }
 
   async function loadComponents() {
+    const requestId = ++catalogRequestRef.current;
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -1724,9 +1808,18 @@ function App() {
       params.set("includeSpecifications", "true");
       if (minPrice !== "") params.set("minPrice", minPrice);
       if (maxPrice !== "") params.set("maxPrice", maxPrice);
+      const nonEmptySpecificationFilters = Object.fromEntries(
+        Object.entries(specificationFilters).filter(([, value]) => value.trim()),
+      );
+      if (Object.keys(nonEmptySpecificationFilters).length)
+        params.set("specificationFilters", JSON.stringify(nonEmptySpecificationFilters));
+      if (manufacturerFilters.length)
+        params.set("manufacturers", manufacturerFilters.join("|"));
+      params.set("sort", catalogSort);
       const response = await fetch(`/api/v1/components?${params.toString()}`);
       if (!response.ok) throw new Error("Не удалось загрузить каталог");
       const body = (await response.json()) as ComponentItem[] | { items: ComponentItem[]; total: number };
+      if (requestId !== catalogRequestRef.current) return;
       if (Array.isArray(body)) {
         setComponents(body);
         setCatalogTotal(body.length);
@@ -1737,12 +1830,110 @@ function App() {
       setError("");
       setApiStatus("online");
     } catch (e) {
+      if (requestId !== catalogRequestRef.current) return;
       setError(e instanceof Error ? e.message : "Ошибка подключения к серверу");
       setApiStatus("offline");
     } finally {
-      setLoading(false);
+      if (requestId === catalogRequestRef.current) setLoading(false);
     }
   }
+
+  // Keep the latest closures here so a long-lived event stream always reloads
+  // the currently selected page and filters rather than values from its start.
+  catalogSyncRef.current = () => {
+    void Promise.all([loadCategories(), loadComponents()]).catch(() => undefined);
+  };
+  selectedComponentsSyncRef.current = () => {
+    const componentIds = [...new Set(selectedComponents.map((item) => item.id))];
+    if (!componentIds.length) return;
+
+    void Promise.allSettled(
+      componentIds.map(async (id) => {
+        const response = await fetch(`/api/v1/components/${id}`);
+        if (!response.ok) throw new Error(`Component ${id} is unavailable`);
+        return (await response.json()) as ComponentItem;
+      }),
+    ).then((results) => {
+      const currentVersions = new Map(
+        results
+          .filter(
+            (result): result is PromiseFulfilledResult<ComponentItem> =>
+              result.status === "fulfilled",
+          )
+          .map((result) => [result.value.id, result.value]),
+      );
+      if (!currentVersions.size) return;
+      setSelectedComponents((current) =>
+        current.map((item) => currentVersions.get(item.id) ?? item),
+      );
+    });
+  };
+  configurationsSyncRef.current = () => { void loadSavedConfigurations(); };
+  administrationSyncRef.current = () => { void loadAdministration(); };
+  profileSyncRef.current = () => {
+    if (!authToken) return;
+    void fetch("/api/v1/auth/me", { headers: { Authorization: `Bearer ${authToken}` } })
+      .then((response) => (response.ok ? response.json() as Promise<AuthUser> : null))
+      .then((user) => {
+        if (!user) return;
+        setAuthUser(user);
+        localStorage.setItem("pc-configurator-user", JSON.stringify(user));
+      })
+      .catch(() => undefined);
+  };
+
+  useEffect(() => {
+    const stream = new EventSource("/api/v1/events");
+    const onChange = (event: MessageEvent<string>) => {
+      let change: RealtimeChange;
+      try {
+        change = JSON.parse(event.data) as RealtimeChange;
+      } catch {
+        return;
+      }
+      if (change.resource === "catalog" || change.resource === "categories") {
+        catalogSyncRef.current();
+        if (change.resource === "catalog") selectedComponentsSyncRef.current();
+        if (change.resource === "categories" && isAdmin) administrationSyncRef.current();
+        return;
+      }
+      if (change.resource === "configurations" && change.ownerId === authUser?.id) {
+        configurationsSyncRef.current();
+        return;
+      }
+      if (change.resource === "profile" && change.ownerId === authUser?.id) {
+        profileSyncRef.current();
+        return;
+      }
+      if (change.resource === "administration" && isAdmin) administrationSyncRef.current();
+    };
+    stream.addEventListener("change", onChange as EventListener);
+    return () => {
+      stream.removeEventListener("change", onChange as EventListener);
+      stream.close();
+    };
+  }, [authUser?.id, isAdmin]);
+
+  // SSE covers server data. The browser storage event additionally keeps a
+  // login, logout or profile-token refresh in one tab in sync with its peers.
+  useEffect(() => {
+    const syncSession = (event: StorageEvent) => {
+      if (event.key !== "pc-configurator-token" && event.key !== "pc-configurator-user") return;
+      const token = localStorage.getItem("pc-configurator-token") ?? "";
+      const rawUser = localStorage.getItem("pc-configurator-user");
+      let user: AuthUser | null = null;
+      try {
+        user = rawUser ? (JSON.parse(rawUser) as AuthUser) : null;
+      } catch {
+        // A malformed value must not leave a stale session visible.
+      }
+      setAuthToken(token);
+      setAuthUser(user);
+      if (!token) setSavedConfigurations([]);
+    };
+    window.addEventListener("storage", syncSession);
+    return () => window.removeEventListener("storage", syncSession);
+  }, []);
 
   useEffect(() => {
     if (!authToken) return;
@@ -1795,7 +1986,7 @@ function App() {
       void loadComponents();
     }, 250);
     return () => window.clearTimeout(timeout);
-  }, [search, categoryId, minPrice, maxPrice, catalogPage]);
+  }, [search, categoryId, minPrice, maxPrice, manufacturerFilters, specificationFiltersToken, catalogSort, catalogPage]);
 
   useEffect(() => {
     if (!profileMenuOpen) return;
@@ -2176,6 +2367,27 @@ function App() {
                 placeholder="Поиск по модели, производителю..."
               />
             </label>
+            {activeSpecificationFilters.filter((filter) => (specificationFilterOptions[filter.key] ?? []).length > 0).map((filter) => (
+              <label className="catalog-spec-filter" key={filter.key}>
+                <span>{filter.label}</span>
+                <select
+                  name={`filter-${filter.key}`}
+                  value={specificationFilters[filter.key] ?? ""}
+                  onChange={(event) => {
+                    setSpecificationFilters((current) => ({
+                      ...current,
+                      [filter.key]: event.target.value,
+                    }));
+                    setCatalogPage(1);
+                  }}
+                >
+                  <option value="">Все значения</option>
+                  {(specificationFilterOptions[filter.key] ?? []).map((value) => (
+                    <option value={value} key={value}>{value}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
             {activeCharacteristicFilter && characteristicBounds.max > 0 ? (
               <label className="catalog-range-filter">
                 <span>{activeCharacteristicFilter.label}: {characteristicMin || characteristicBounds.min} — {characteristicMax || characteristicBounds.max} {activeCharacteristicFilter.unit}</span>
@@ -2183,10 +2395,10 @@ function App() {
               </label>
             ) : (
               <div className="catalog-filter-hint">
-                Выберите категорию выше, чтобы фильтровать по характеристике.
+                Выберите категорию выше, чтобы фильтровать по характеристикам.
               </div>
             )}
-            <div className="manufacturer-filter" ref={manufacturerFilterRef}><button type="button" onClick={() => setManufacturerMenuOpen((open) => !open)} aria-expanded={manufacturerMenuOpen}>Производители{manufacturerFilters.length ? `: ${manufacturerFilters.length}` : ''}</button>{manufacturerMenuOpen && <div className="manufacturer-options">{manufacturers.map((manufacturer) => <label key={manufacturer}><input type="checkbox" checked={manufacturerFilters.includes(manufacturer)} onChange={() => setManufacturerFilters((current) => current.includes(manufacturer) ? current.filter((item) => item !== manufacturer) : [...current, manufacturer])} />{manufacturer}</label>)}</div>}</div>
+            {activeCategory && manufacturers.length > 0 && <div className="manufacturer-filter" ref={manufacturerFilterRef}><button type="button" onClick={() => setManufacturerMenuOpen((open) => !open)} aria-expanded={manufacturerMenuOpen}>Производители{manufacturerFilters.length ? `: ${manufacturerFilters.length}` : ''}</button>{manufacturerMenuOpen && <div className="manufacturer-options">{manufacturers.map((manufacturer) => <label key={manufacturer}><input type="checkbox" checked={manufacturerFilters.includes(manufacturer)} onChange={() => { setManufacturerFilters((current) => current.includes(manufacturer) ? current.filter((item) => item !== manufacturer) : [...current, manufacturer]); setCatalogPage(1); }} />{manufacturer}</label>)}</div>}</div>}
             <select aria-label="Сортировка" value={catalogSort} onChange={(e) => setCatalogSort(e.target.value as typeof catalogSort)}>
               <option value="name">По названию</option>
               <option value="price-asc">Сначала дешевле</option>
@@ -2229,6 +2441,7 @@ function App() {
                 setCharacteristicMin("");
                 setCharacteristicMax("");
                 setManufacturerFilters([]);
+                setSpecificationFilters({});
                 setCatalogSort('name');
                 setMinPrice("");
                 setMaxPrice("");
@@ -2281,7 +2494,7 @@ function App() {
                       value={catalogPage}
                       onChange={(event) => {
                         const page = event.currentTarget.valueAsNumber;
-                        if (Number.isFinite(page)) goToCatalogPage(page);
+                    if (Number.isFinite(page)) goToCatalogPage(page);
                       }}
                     />
                     <span>из {catalogPageCount}</span>
@@ -2451,7 +2664,7 @@ function App() {
                 type="button"
                 className="outline-button"
                 disabled={catalogPage === 1}
-                onClick={() => goToCatalogPage(catalogPage - 1)}
+                onClick={() => goToCatalogPage(catalogPage - 1, true)}
               >
                 Назад
               </button>
@@ -2466,7 +2679,7 @@ function App() {
                   value={catalogPage}
                   onChange={(event) => {
                     const page = event.currentTarget.valueAsNumber;
-                    if (Number.isFinite(page)) goToCatalogPage(page);
+                    if (Number.isFinite(page)) goToCatalogPage(page, true);
                   }}
                 />
                 <span>из {catalogPageCount}</span>
@@ -2475,7 +2688,7 @@ function App() {
                 type="button"
                 className="outline-button"
                 disabled={catalogPage === catalogPageCount}
-                onClick={() => goToCatalogPage(catalogPage + 1)}
+                    onClick={() => goToCatalogPage(catalogPage + 1, true)}
               >
                 Вперёд
               </button>
@@ -2513,6 +2726,15 @@ function App() {
               <Save size={16} />
               {configurationBusy ? "Сохранение…" : "Сохранить конфигурацию"}
             </button>
+            <button
+              className="outline-button clear-build-button"
+              type="button"
+              onClick={clearCurrentBuild}
+              disabled={!selectedComponents.length}
+            >
+              <Trash2 size={16} />
+              Очистить текущую сборку
+            </button>
             {!authUser && (
               <p className="configuration-hint">
                 Собирать компьютер можно без регистрации. Вход нужен только для
@@ -2546,29 +2768,34 @@ function App() {
                 {compatibilityError}
               </div>
             )}
-            {compatibility && (
-              <div
-                className={`compatibility-panel compatibility-${compatibility.status}`}
-                role="status"
-                aria-live="polite"
-              >
-                {compatibility.findings.map((finding, index) => (
-                  <div
-                    className="compatibility-finding"
-                    key={`${finding.rule}-${index}`}
-                  >
-                    {finding.level === "error" ? (
-                      <AlertTriangle size={15} />
-                    ) : finding.level === "info" ? (
-                      <CheckCircle2 size={15} />
-                    ) : (
-                      <Info size={15} />
-                    )}
-                    <span>{finding.message}</span>
-                  </div>
-                ))}
-              </div>
-            )}
+            {compatibility && (["error", "warning", "info"] as const).map((level) => {
+              const findings = compatibility.findings.filter((finding) => finding.level === level);
+              if (!findings.length) return null;
+              return (
+                <div
+                  className={`compatibility-panel compatibility-${level}`}
+                  role={level === "error" ? "alert" : "status"}
+                  aria-live="polite"
+                  key={level}
+                >
+                  {findings.map((finding, index) => (
+                    <div
+                      className="compatibility-finding"
+                      key={`${finding.rule}-${index}`}
+                    >
+                      {level === "error" ? (
+                        <AlertTriangle size={15} />
+                      ) : level === "info" ? (
+                        <CheckCircle2 size={15} />
+                      ) : (
+                        <Info size={15} />
+                      )}
+                      <span>{finding.message}</span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
             <div className="build-category-slots" id="compatibility">
               <div className="build-slots-heading">
                 ВЫБРАННЫЕ КОМПЛЕКТУЮЩИЕ ПО КАТЕГОРИЯМ
@@ -2913,7 +3140,7 @@ function App() {
                 <h3>Сохранённые сборки пользователей</h3>
                 <div className="admin-list">
                   {adminConfigurations.filter((configuration) => !adminConfigurationOwnerId || configuration.ownerId === adminConfigurationOwnerId).map((configuration) => (
-                    <div className="admin-row" key={configuration.id}>
+                    <div className="admin-row admin-configuration-row" key={configuration.id}>
                       <span>
                         <strong>{configuration.name}</strong>
                         <small>
@@ -3026,7 +3253,9 @@ function App() {
                 <h2 id="configuration-confirmation-title">
                   {pendingConfigurationConfirmation.action === "delete"
                     ? "Удалить сборку?"
-                    : "Обновить сборку?"}
+                    : pendingConfigurationConfirmation.action === "clear"
+                      ? "Очистить текущую сборку?"
+                      : "Обновить сборку?"}
                 </h2>
               </div>
               <button
@@ -3040,7 +3269,7 @@ function App() {
               </button>
             </div>
             <p>
-              {pendingConfigurationConfirmation.action === "delete" ? (
+              {pendingConfigurationConfirmation.action === "delete" && pendingConfigurationConfirmation.configuration ? (
                 <>
                   Вы действительно хотите удалить сборку{" "}
                   <strong>
@@ -3048,18 +3277,20 @@ function App() {
                   </strong>
                   ?
                 </>
+              ) : pendingConfigurationConfirmation.action === "clear" ? (
+                <>Все выбранные комплектующие будут удалены из конструктора. Сохранённые сборки не изменятся.</>
               ) : (
                 <>
                   Сборка с названием{" "}
                   <strong>
-                    «{pendingConfigurationConfirmation.configuration.name}»
+                    «{pendingConfigurationConfirmation.configuration?.name}»
                   </strong>{" "}
                   уже существует. Заменить её текущей конфигурацией? Старый
                   состав сборки будет перезаписан.
                 </>
               )}
             </p>
-            {pendingConfigurationConfirmation.action === "delete" && (
+            {(pendingConfigurationConfirmation.action === "delete" || pendingConfigurationConfirmation.action === "clear") && (
               <p className="confirmation-warning">
                 Это действие нельзя отменить.
               </p>
@@ -3085,7 +3316,9 @@ function App() {
                     : "Сохранение…"
                   : pendingConfigurationConfirmation.action === "delete"
                     ? "Да, удалить"
-                    : "Да, обновить"}
+                    : pendingConfigurationConfirmation.action === "clear"
+                      ? "Да, очистить"
+                      : "Да, обновить"}
               </button>
             </div>
           </section>
