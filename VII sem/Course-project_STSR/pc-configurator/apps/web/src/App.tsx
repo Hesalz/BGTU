@@ -107,6 +107,13 @@ type CompatibilityResult = {
   status: "compatible" | "incompatible" | "needs-data";
   findings: CompatibilityFinding[];
 };
+type ReplacementSuggestion = {
+  targetComponentId: string;
+  rule: string;
+  candidates: Array<{ component: ComponentItem; improvement: "better" | "equal" | "compatible"; priceDifferencePercent: number }>;
+  priceMatch?: "within-range" | "nearest";
+  message: string | null;
+};
 type AdminUser = {
   id: string;
   email: string;
@@ -813,6 +820,8 @@ function App() {
   const [compatibility, setCompatibility] =
     useState<CompatibilityResult | null>(null);
   const [compatibilityError, setCompatibilityError] = useState("");
+  const [replacementSuggestion, setReplacementSuggestion] = useState<ReplacementSuggestion | null>(null);
+  const [replacementLoadingFor, setReplacementLoadingFor] = useState<string | null>(null);
   const catalogSyncRef = useRef<() => void>(() => undefined);
   const selectedComponentsSyncRef = useRef<() => void>(() => undefined);
   const configurationsSyncRef = useRef<() => void>(() => undefined);
@@ -1448,6 +1457,77 @@ function App() {
         : [...current, item],
     );
     setConfigurationMessage("");
+  }
+
+  async function loadReplacementSuggestions(targetComponentId: string, rule: string) {
+    setReplacementLoadingFor(targetComponentId);
+    setReplacementSuggestion(null);
+    try {
+      const response = await fetch('/api/v1/components/compatibility/recommendations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ componentIds: selectedComponents.map((item) => item.id), targetComponentId, rule }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(body?.message || 'Не удалось подобрать замену.');
+      setReplacementSuggestion({ ...(body as Omit<ReplacementSuggestion, 'rule'>), rule });
+    } catch (error) {
+      setCompatibilityError(error instanceof Error ? error.message : 'Не удалось подобрать замену.');
+    } finally {
+      setReplacementLoadingFor(null);
+    }
+  }
+
+  function applyReplacement(targetComponentId: string, replacement: ComponentItem) {
+    setSelectedComponents((current) => current.map((item) => item.id === targetComponentId ? replacement : item));
+    setReplacementSuggestion(null);
+    setConfigurationMessage(`Компонент заменён на «${replacement.manufacturer} ${replacement.model}».`);
+  }
+
+  function replacementTargets(rule: string) {
+    const categoryByRule: Record<string, string[]> = {
+      'cpu-motherboard': ['cpu', 'motherboard'], memory: ['ram', 'motherboard'],
+      // Replacing one repeated RAM item does not reduce its count in the build.
+      // These conflicts are solved either by changing the motherboard or by the
+      // dedicated quantity action displayed below.
+      'memory-slots': ['motherboard'], 'memory-capacity': ['motherboard'],
+      'storage-m2': ['storage', 'motherboard'], 'storage-sata': ['storage', 'motherboard'],
+      'gpu-pcie': ['gpu', 'motherboard'], 'case-motherboard': ['case', 'motherboard'],
+      'psu-case': ['psu', 'case'], 'psu-case-length': ['psu', 'case'],
+      'gpu-case': ['gpu', 'case'], 'cooler-case': ['cooling', 'case'],
+      'cpu-cooler': ['cooling', 'cpu'], 'cpu-cooler-tdp': ['cooling', 'cpu'],
+      'aio-case': ['cooling', 'case'], power: ['psu'],
+      'gpu-power-connectors': ['psu'], 'gpu-recommended-power': ['psu'],
+      'storage-case-bays': ['storage', 'case'],
+    };
+    const concreteId = rule.startsWith('ram-form-factor-') ? rule.slice('ram-form-factor-'.length) : rule.startsWith('storage-pcie-') ? rule.slice('storage-pcie-'.length) : null;
+    const categories = concreteId ? [rule.startsWith('ram-') ? 'ram' : 'storage'] : categoryByRule[rule] ?? [];
+    return [...new Map(selectedComponents
+      .filter((item) => concreteId ? item.id === concreteId : categories.includes(item.categoryEntity?.slug ?? item.category))
+      .map((item) => [item.id, item])).values()];
+  }
+
+  function replacementCategoryLabel(item: ComponentItem) {
+    const labels: Record<string, string> = { cpu: 'процессор', motherboard: 'материнскую плату', ram: 'оперативную память', gpu: 'видеокарту', case: 'корпус', psu: 'блок питания', cooling: 'охлаждение', storage: 'накопитель' };
+    return item.categoryEntity?.name ?? labels[item.categoryEntity?.slug ?? item.category] ?? 'компонент';
+  }
+
+  function ramQuantityReduction(finding: CompatibilityFinding) {
+    if (!['memory-slots', 'memory-capacity'].includes(finding.rule)) return null;
+    const ramItems = [...new Map(selectedComponents
+      .filter((item) => (item.categoryEntity?.slug ?? item.category) === 'ram')
+      .map((item) => [item.id, item])).values()];
+    if (ramItems.length !== 1) return null;
+    const item = ramItems[0];
+    const currentQuantity = selectedComponents.filter((selected) => selected.id === item.id).length;
+    const numbers = finding.rule === 'memory-slots'
+      ? finding.message.match(/модулей памяти:\s*(\d+).*?только\s*(\d+)/i)
+      : finding.message.match(/Общий объём памяти\s*(\d+)\s*ГБ.*?лимит.*?\s*(\d+)\s*ГБ/i);
+    if (!numbers) return null;
+    const currentValue = Number(numbers[1]);
+    const allowedValue = Number(numbers[2]);
+    const nextQuantity = Math.floor(currentQuantity * allowedValue / currentValue);
+    return nextQuantity >= 1 && nextQuantity < currentQuantity ? { item, nextQuantity } : null;
   }
 
   function clearCurrentBuild() {
@@ -2791,6 +2871,35 @@ function App() {
                         <Info size={15} />
                       )}
                       <span>{finding.message}</span>
+                      {finding.level === 'error' && (() => {
+                        const targets = replacementTargets(finding.rule);
+                        const quantityReduction = ramQuantityReduction(finding);
+                        if (!targets.length && !quantityReduction) return null;
+                        return (
+                          <div className="replacement-tools">
+                            {targets.length > 0 && <><span>Подобрать замену:</span>
+                              {targets.map((item) => <button key={item.id} type="button" onClick={() => void loadReplacementSuggestions(item.id, finding.rule)} disabled={replacementLoadingFor !== null}>{replacementCategoryLabel(item)}</button>)}</>}
+                            {quantityReduction && <button type="button" onClick={() => { setComponentQuantity(quantityReduction.item, quantityReduction.nextQuantity); setReplacementSuggestion(null); }}>Уменьшить количество до ×{quantityReduction.nextQuantity}</button>}
+                            {replacementLoadingFor && <small>Подбираем совместимые варианты…</small>}
+                            {replacementSuggestion?.rule === finding.rule && <div className="replacement-options">
+                              {replacementSuggestion.message && <small>{replacementSuggestion.message}</small>}
+                              {replacementSuggestion.candidates.map(({ component, improvement, priceDifferencePercent }) => (
+                                <div className="replacement-option" key={component.id}>
+                                  <div>
+                                    <strong>{component.manufacturer} {component.model}</strong>
+                                    <span><b className={priceDifferencePercent > 0 ? 'replacement-price-higher' : 'replacement-price-lower'}>{component.price == null ? 'Цена не указана' : `${Number(component.price).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} BYN`} · {priceDifferencePercent > 0 ? '+' : ''}{priceDifferencePercent}%</b> · {improvement === 'better' ? 'характеристики выше' : improvement === 'equal' ? 'аналогичные характеристики' : 'совместимый вариант'}</span>
+                                  </div>
+                                  <div className="replacement-option-actions">
+                                    <button type="button" onClick={() => { setDetailsImageIndex(0); setDetailsItem(component); }}>Характеристики</button>
+                                    <button type="button" onClick={() => applyReplacement(replacementSuggestion.targetComponentId, component)}>Выбрать</button>
+                                  </div>
+                                </div>
+                              ))}
+                              {!replacementSuggestion.candidates.length && !replacementSuggestion.message && <small>Подходящие варианты не найдены.</small>}
+                            </div>}
+                          </div>
+                        );
+                      })()}
                     </div>
                   ))}
                 </div>

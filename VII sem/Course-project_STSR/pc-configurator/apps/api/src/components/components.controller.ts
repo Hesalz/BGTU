@@ -5,7 +5,9 @@ import { CreateComponentDto } from './dto/create-component.dto';
 import { UpdateComponentDto } from './dto/update-component.dto';
 import { QueryComponentsDto } from './dto/query-components.dto';
 import { CheckCompatibilityDto } from './dto/check-compatibility.dto';
+import { ReplacementRecommendationDto } from './dto/replacement-recommendation.dto';
 import { CompatibilityService } from './compatibility.service';
+import { ReplacementRecommendationService } from './replacement-recommendation.service';
 import { CatalogDataImportService } from './catalog-data-import.service';
 import { ImportCatalogDataDto } from './dto/import-catalog-data.dto';
 import { IcecatImagesService } from './icecat-images.service';
@@ -26,7 +28,7 @@ export class ComponentsController {
   private specificationsEnrichmentCancelRequested = false;
   private specificationsEnrichmentStage: 'onliner-part-numbers' | 'opendb' | 'icecat-specifications' = 'onliner-part-numbers';
 
-  constructor(private readonly componentsService: ComponentsService, private readonly compatibilityService: CompatibilityService, private readonly catalogDataImport: CatalogDataImportService, private readonly onlinerDirectImport: OnlinerDirectImportService, private readonly icecatImages: IcecatImagesService, private readonly onlinerPartNumbers: OnlinerPartNumbersService, private readonly openDb: OpenDbImportService, private readonly icecatSpecifications: IcecatSpecificationsService, private readonly events: RealtimeEventsService) {}
+  constructor(private readonly componentsService: ComponentsService, private readonly compatibilityService: CompatibilityService, private readonly replacementRecommendationService: ReplacementRecommendationService, private readonly catalogDataImport: CatalogDataImportService, private readonly onlinerDirectImport: OnlinerDirectImportService, private readonly icecatImages: IcecatImagesService, private readonly onlinerPartNumbers: OnlinerPartNumbersService, private readonly openDb: OpenDbImportService, private readonly icecatSpecifications: IcecatSpecificationsService, private readonly events: RealtimeEventsService) {}
 
   @Get()
   findAll(@Query() filters: QueryComponentsDto) {
@@ -36,6 +38,11 @@ export class ComponentsController {
   @Post('compatibility')
   checkCompatibility(@Body() dto: CheckCompatibilityDto) {
     return this.compatibilityService.check(dto.componentIds);
+  }
+
+  @Post('compatibility/recommendations')
+  replacementRecommendations(@Body() dto: ReplacementRecommendationDto) {
+    return this.replacementRecommendationService.recommend(dto.componentIds, dto.targetComponentId, dto.rule);
   }
 
   @Get('filter-options')

@@ -23,11 +23,12 @@ import { OnlinerImagesService } from './onliner-images.service';
 import { OnlinerPartNumbersService } from './onliner-part-numbers.service';
 import { IcecatSpecificationsService } from './icecat-specifications.service';
 import { ComponentSpecificationsService } from './component-specifications.service';
+import { ReplacementRecommendationService } from './replacement-recommendation.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Component, Category, ComponentSpecification, ComponentOffer, ComponentImage, ComponentSeller]), AuthModule],
   controllers: [ComponentsController, CategoriesController, OpenDbImportController],
-  providers: [ComponentsService, CategoriesService, OpenDbImportService, CompatibilityService, CatalogDataImportService, OnlinerDirectImportService, OnlinerImagesService, OnlinerPartNumbersService, IcecatImagesService, IcecatSpecificationsService, ComponentSpecificationsService, ComponentOffersService, ComponentImagesService],
+  providers: [ComponentsService, CategoriesService, OpenDbImportService, CompatibilityService, ReplacementRecommendationService, CatalogDataImportService, OnlinerDirectImportService, OnlinerImagesService, OnlinerPartNumbersService, IcecatImagesService, IcecatSpecificationsService, ComponentSpecificationsService, ComponentOffersService, ComponentImagesService],
   exports: [ComponentsService, CategoriesService],
 })
 export class ComponentsModule {}

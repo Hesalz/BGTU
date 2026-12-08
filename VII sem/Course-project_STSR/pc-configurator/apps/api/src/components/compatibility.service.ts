@@ -15,6 +15,11 @@ export class CompatibilityService {
     const uniqueIds = [...new Set(componentIds)];
     const selected = await this.components.find({ where: { id: In(uniqueIds) }, relations: { categoryEntity: true, specificationEntries: true } });
     const missing = uniqueIds.length - selected.length;
+    return this.checkLoaded(componentIds, selected, missing);
+  }
+
+  /** Uses the same rules as `check`, without querying the database again. */
+  checkLoaded(componentIds: string[], selected: Component[], missing = 0) {
     const findings: Finding[] = [];
     if (missing) findings.push({ level: 'error', rule: 'catalog', message: 'Часть комплектующих не найдена в каталоге.' });
     // `componentIds` intentionally keeps duplicates: one catalogue card can
