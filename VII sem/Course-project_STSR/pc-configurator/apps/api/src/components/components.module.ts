@@ -29,6 +29,6 @@ import { ReplacementRecommendationService } from './replacement-recommendation.s
   imports: [TypeOrmModule.forFeature([Component, Category, ComponentSpecification, ComponentOffer, ComponentImage, ComponentSeller]), AuthModule],
   controllers: [ComponentsController, CategoriesController, OpenDbImportController],
   providers: [ComponentsService, CategoriesService, OpenDbImportService, CompatibilityService, ReplacementRecommendationService, CatalogDataImportService, OnlinerDirectImportService, OnlinerImagesService, OnlinerPartNumbersService, IcecatImagesService, IcecatSpecificationsService, ComponentSpecificationsService, ComponentOffersService, ComponentImagesService],
-  exports: [ComponentsService, CategoriesService],
+  exports: [ComponentsService, CategoriesService, CompatibilityService],
 })
 export class ComponentsModule {}

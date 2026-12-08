@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Component } from '../components/entities/component.entity';
+import { CompatibilityService } from '../components/compatibility.service';
 import { CreateConfigurationDto } from './dto/create-configuration.dto';
 import { Configuration } from './configuration.entity';
 import { ConfigurationItem } from './configuration-item.entity';
@@ -14,6 +15,7 @@ export class ConfigurationsService {
     @InjectRepository(ConfigurationItem) private readonly items: Repository<ConfigurationItem>,
     @InjectRepository(Component) private readonly components: Repository<Component>,
     private readonly events: RealtimeEventsService,
+    private readonly compatibility: CompatibilityService,
   ) {}
 
   async findMine(ownerId: string) {
@@ -62,6 +64,7 @@ export class ConfigurationsService {
   private async toResponse(row: Configuration) {
     const items = [...(row.items ?? [])].sort((left, right) => left.position - right.position);
     const components = items.flatMap((item) => item.component ? Array.from({ length: item.quantity }, () => item.component) : []);
+    const compatibility = this.compatibility.checkLoaded(components.map((component) => component.id), components);
     return {
       id: row.id,
       name: row.name,
@@ -70,6 +73,8 @@ export class ConfigurationsService {
       components,
       totalPrice: components.reduce((sum, component) => sum + this.lowestPrice(component), 0),
       totalPowerW: components.reduce((sum, component) => sum + this.wattage(component), 0),
+      compatibilityStatus: compatibility.status,
+      compatibilityErrorCount: compatibility.findings.filter((finding) => finding.level === 'error').length,
     };
   }
 

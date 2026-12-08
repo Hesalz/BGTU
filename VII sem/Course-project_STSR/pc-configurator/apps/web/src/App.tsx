@@ -85,6 +85,8 @@ type SavedConfiguration = {
   components: ComponentItem[];
   totalPrice: number;
   totalPowerW: number;
+  compatibilityStatus?: CompatibilityResult["status"];
+  compatibilityErrorCount?: number;
 };
 type SpecEntry = { label: string; value: string };
 type ComponentForm = {
@@ -2291,6 +2293,9 @@ function App() {
                     <button type="button" onClick={openProfile}>
                       <Settings size={15} /> Настройки профиля
                     </button>
+                    {isAdmin && <button className="mobile-admin-link" type="button" onClick={() => { setProfileMenuOpen(false); setAdminPageOpen(true); void loadAdministration(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+                      <ShieldCheck size={15} /> Админ-панель
+                    </button>}
                     <button
                       type="button"
                       onClick={() => {
@@ -3130,7 +3135,7 @@ function App() {
                               : ids,
                         )
                       }
-                    /><span><b>{configuration.name}</b><small>{Number(configuration.totalPrice).toLocaleString("ru-RU")} BYN · {configuration.totalPowerW} Вт</small></span>
+                    /><span><b>{configuration.name}</b>{configuration.compatibilityStatus === "incompatible" && <em className="comparison-error-badge" title={`Критических ошибок совместимости: ${configuration.compatibilityErrorCount ?? 1}`}><AlertTriangle size={12} /> Есть ошибки</em>}<small>{Number(configuration.totalPrice).toLocaleString("ru-RU")} BYN · {configuration.totalPowerW} Вт</small></span>
                   </label>
                 ))}</div></div>}
               {comparisonIds.length >= 2 && (
@@ -3147,7 +3152,7 @@ function App() {
                       )
                       .map((configuration) => (
                         <strong key={configuration.id}>
-                          {configuration.name}
+                          {configuration.name}{configuration.compatibilityStatus === "incompatible" && <em className="comparison-header-error" title={`В сборке критических ошибок: ${configuration.compatibilityErrorCount ?? 1}`}><AlertTriangle size={13} /></em>}
                         </strong>
                       ))}
                   </div>
