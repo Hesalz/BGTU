@@ -1,0 +1,67 @@
+
+pipeline {
+    agent any
+
+    parameters {
+        choice(name: 'ENVIRONMENT', choices: ['dev', 'test'],
+                description: 'External configuration to validate and run')
+    }
+
+    tools {
+        maven 'Maven'
+    }
+
+    environment {
+            MAVEN_OPTS = '-Duser.language=en -Duser.country=US -Dfile.encoding=UTF-8'
+    }
+
+    stages {
+        stage('Build') {
+            steps {
+                bat 'chcp 65001 > nul && mvn clean compile'
+            }
+        }
+
+        stage('Static Analysis') {
+            steps {
+                bat 'chcp 65001 > nul && mvn checkstyle:check'
+            }
+        }
+
+        stage('Test') {
+            steps {
+                bat 'chcp 65001 > nul && mvn test'
+            }
+        }
+
+        stage('Package') {
+            steps {
+                bat 'chcp 65001 > nul && mvn package -DskipTests'
+            }
+        }
+
+        stage('Configuration Check') {
+            steps {
+                bat 'chcp 65001 > nul && java -jar target\\lab07-1.0.jar --config config\\%ENVIRONMENT%.properties --check-config'
+            }
+        }
+
+        stage('Cancellation Credential Check') {
+            steps {
+                withCredentials([string(credentialsId: 'cinema-cancellation-key',
+                                        variable: 'CINEMA_CANCELLATION_KEY')]) {
+                    bat 'chcp 65001 > nul && java -jar target\\lab07-1.0.jar --config config\\%ENVIRONMENT%.properties --check-cancellation-key'
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Pipeline completed successfully.'
+        }
+        failure {
+            echo 'Pipeline failed.'
+        }
+    }
+}

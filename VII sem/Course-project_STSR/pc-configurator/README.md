@@ -79,7 +79,6 @@ docker compose up --build -d
 ```text
 apps/web/       React-интерфейс
 apps/api/       NestJS API
-database/       SQL-скрипты ручных миграций
 docs/           Пример прайс-листа
 ```
 

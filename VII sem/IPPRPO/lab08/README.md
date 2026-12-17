@@ -1,3 +1,15 @@
+```
+mvn clean verify
+java -jar target/lab08-1.0.jar --config config/dev.properties --check-config
+java -jar target/lab08-1.0.jar --config config/test.properties --check-config
+$env:CINEMA_CANCELLATION_KEY = "demo-secret"
+java -jar target/lab08-1.0.jar --config config/dev.properties --check-cancellation-key
+java -jar target/lab08-1.0.jar --config config/dev.properties
+http://localhost:8081/api/reserve?seat=4&customer=John
+http://localhost:8081/api/cancel?seat=1&key=demo-secret
+```
+
+
 # Лабораторная работа № 8 — автоматизированное развёртывание
 
 **Вариант 2 — кинотеатр.** Pipeline собирает JAR, копирует его и выбранную конфигурацию в отдельный каталог, запускает приложение, выполняет smoke-проверку и восстанавливает предыдущую версию при неудаче.
@@ -52,7 +64,7 @@ java -jar target/lab08-1.0.jar --config config/test.properties --check-config
 6. **Configuration Check** — проверяет выбранный внешний файл до развёртывания.
 7. **Cancellation Credential Check** — подтверждает наличие секрета без печати его значения.
 8. **Deploy** — сохраняет текущие JAR и конфигурацию в `backup`, затем копирует новый JAR и выбранный `.properties` отдельно.
-9. **Run and Verify** — запускает приложение из каталога развёртывания и выполняет smoke-проверку.
+9. **Run and Verify** — запускает приложение из каталога развёртывания внутри `withCredentials`, поэтому Java получает `CINEMA_CANCELLATION_KEY` только от Jenkins, и выполняет smoke-проверку.
 
 Если Build, Static Analysis, Test или проверка конфигурации завершаются ошибкой, Deploy не выполняется. Если ошибка возникла после Deploy, Pipeline останавливает новую версию, восстанавливает файлы из `backup` и запускает предыдущую версию.
 

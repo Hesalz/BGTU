@@ -4,8 +4,37 @@ import cv2
 import numpy as np
 
 
+def read_image(image_path: str | Path) -> np.ndarray | None:
+    """Читает изображение по пути, в том числе содержащему кириллицу в Windows."""
+    try:
+        encoded = np.fromfile(str(image_path), dtype=np.uint8)
+    except OSError:
+        return None
+
+    if encoded.size == 0:
+        return None
+    return cv2.imdecode(encoded, cv2.IMREAD_UNCHANGED)
+
+
+def write_image(image_path: str | Path, image: np.ndarray) -> bool:
+    """Сохраняет изображение по Unicode-пути через OpenCV-кодек."""
+    suffix = Path(image_path).suffix.lower()
+    if not suffix:
+        return False
+
+    success, encoded = cv2.imencode(suffix, image)
+    if not success:
+        return False
+
+    try:
+        encoded.tofile(str(image_path))
+    except OSError:
+        return False
+    return True
+
+
 def load_luma_channel(image_path: str | Path) -> tuple[np.ndarray, bool, tuple[int, ...]]:
-    image = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED) # Загрузка изображения с сохранением исходного количества каналов и глубины цвета.
+    image = read_image(image_path) # Загрузка изображения с сохранением исходного количества каналов и глубины цвета.
     if image is None:
         raise ValueError("Не удалось открыть изображение.")
     
@@ -27,7 +56,7 @@ def save_luma_channel(
     output_path: str | Path,
     processed_luma: np.ndarray,
 ) -> None: 
-    original = cv2.imread(str(original_path), cv2.IMREAD_UNCHANGED) # Повторная загрузка исходного изображения для сохранения его цветовых компонентов.
+    original = read_image(original_path) # Повторная загрузка исходного изображения для сохранения его цветовых компонентов.
     if original is None:
         raise ValueError("Не удалось открыть исходное изображение.")
 
@@ -43,5 +72,5 @@ def save_luma_channel(
     else:
         raise ValueError("Неподдерживаемый формат изображения. Используйте изображение в градациях серого или цветное 24-битное изображение.")
 
-    if not cv2.imwrite(str(output_path), output): # Сохранение обработанного изображения и проверка успешности записи.
+    if not write_image(output_path, output): # Сохранение изображения с поддержкой кириллических путей.
         raise IOError("Не удалось сохранить стего-изображение.")

@@ -186,7 +186,7 @@ class MainWindow(QMainWindow):
 
         self.embed_password = QLineEdit()
         self.embed_password.setEchoMode(QLineEdit.EchoMode.Password)
-        self.embed_password.setPlaceholderText("Без пароля сообщение не шифруется")
+        self.embed_password.setPlaceholderText("Необязательно: введите пароль для шифрования")
         msg_layout.addRow("Пароль (необязательно):", self.embed_password)
 
         strength_row = QHBoxLayout()
@@ -245,7 +245,7 @@ class MainWindow(QMainWindow):
         self.extract_password = QLineEdit()
         self.extract_password.setEchoMode(QLineEdit.EchoMode.Password)
         self.extract_password.setPlaceholderText("Оставьте пустым, если сообщение без пароля")
-        form.addRow("Пароль (если использовался):", self.extract_password)
+        form.addRow("Пароль (необязательно):", self.extract_password)
 
         self.extract_button = QPushButton("Извлечь сообщение") # Кнопка запуска извлечения сообщения.
         self.extract_button.setObjectName("primary")

@@ -78,7 +78,10 @@ pipeline {
 
         stage('Run and Verify') {
             steps {
-                bat 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\run-and-verify.ps1 -DeployDirectory "%DEPLOY_DIR%" -Environment %SELECTED_ENV%'
+                withCredentials([string(credentialsId: 'cinema-cancellation-key',
+                                        variable: 'CINEMA_CANCELLATION_KEY')]) {
+                    bat 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\run-and-verify.ps1 -DeployDirectory "%DEPLOY_DIR%" -Environment %SELECTED_ENV%'
+                }
             }
         }
     }
@@ -87,7 +90,10 @@ pipeline {
         failure {
             script {
                 if (env.DEPLOY_STARTED == 'true') {
-                    bat 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\rollback.ps1 -DeployDirectory "%DEPLOY_DIR%"'
+                    withCredentials([string(credentialsId: 'cinema-cancellation-key',
+                                            variable: 'CINEMA_CANCELLATION_KEY')]) {
+                        bat 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\rollback.ps1 -DeployDirectory "%DEPLOY_DIR%"'
+                    }
                 }
             }
             echo 'Pipeline failed.'

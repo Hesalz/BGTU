@@ -1,6 +1,8 @@
 import cv2
 import numpy as np
 
+from app.core.image_utils import read_image
+
 
 def calculate_mse(original: np.ndarray, processed: np.ndarray) -> float:
     """Среднеквадратичная ошибка между двумя изображениями. MSE"""
@@ -24,8 +26,8 @@ def calculate_psnr(original: np.ndarray, processed: np.ndarray) -> float:
 
 def compare_images(original_path: str, processed_path: str) -> dict:
     """Считает MSE и PSNR между исходным и стего-изображением."""
-    original = cv2.imread(original_path, cv2.IMREAD_UNCHANGED) # Загрузка исходного и обработанного изображений без изменения каналов.
-    processed = cv2.imread(processed_path, cv2.IMREAD_UNCHANGED)
+    original = read_image(original_path) # Загрузка изображений, включая пути с кириллицей.
+    processed = read_image(processed_path)
 
     if original is None or processed is None: # Проверка успешности загрузки обоих изображений.
         raise ValueError("Не удалось открыть одно из изображений.")
