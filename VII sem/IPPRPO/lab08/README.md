@@ -1,19 +1,3 @@
-```
-mvn clean verify
-java -jar target/lab08-1.0.jar --config config/dev.properties --check-config
-java -jar target/lab08-1.0.jar --config config/test.properties --check-config
-$env:CINEMA_CANCELLATION_KEY = "demo-secret"
-java -jar target/lab08-1.0.jar --config config/dev.properties --check-cancellation-key
-java -jar target/lab08-1.0.jar --config config/dev.properties
-http://localhost:8081/api/reserve?seat=4&customer=John
-http://localhost:8081/api/cancel?seat=1&key=demo-secret
-```
-
-
-# Лабораторная работа № 8 — автоматизированное развёртывание
-
-**Вариант 2 — кинотеатр.** Pipeline собирает JAR, копирует его и выбранную конфигурацию в отдельный каталог, запускает приложение, выполняет smoke-проверку и восстанавливает предыдущую версию при неудаче.
-
 ## Структура развёртывания
 
 После первого запуска Jenkins создаёт каталог:
