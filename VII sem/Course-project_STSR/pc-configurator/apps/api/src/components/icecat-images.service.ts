@@ -41,7 +41,7 @@ export class IcecatImagesService {
       // Onliner now loads a complete gallery while importing the catalogue.
       // Icecat is deliberately a fallback and must never replace or extend a
       // card that already has even one usable picture.
-      const items = (await this.components.find({ where: { isArchived: false }, relations: { images: true } }))
+      const items = (await this.components.find({ relations: { images: true } }))
         .filter((item) => !item.images.length);
       this.progress.total = items.length;
       for (const item of items) {

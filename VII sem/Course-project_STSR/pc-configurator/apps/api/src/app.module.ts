@@ -1,3 +1,4 @@
+import { CategoryRequirement } from './components/entities/category-requirement.entity';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -16,6 +17,8 @@ import { ConfigurationItem } from './configurations/configuration-item.entity';
 import { ConfigurationsModule } from './configurations/configurations.module';
 import { AdminModule } from './admin/admin.module';
 import { RealtimeModule } from './realtime/realtime.module';
+import { ComponentPrice1797897600000 } from './migrations/1797897600000-ComponentPrice';
+import { RemoveComponentFlags1798243200000 } from './migrations/1798243200000-RemoveComponentFlags';
 
 @Module({
   imports: [
@@ -30,7 +33,9 @@ import { RealtimeModule } from './realtime/realtime.module';
         username: config.get<string>('DB_USERNAME', 'sa'),
         password: config.get<string>('DB_PASSWORD', ''),
         database: config.get<string>('DB_DATABASE', 'PCConfigurator'),
-        entities: [Component, Category, ComponentSpecification, ComponentOffer, ComponentImage, ComponentSeller, User, Configuration, ConfigurationItem],
+        entities: [Component, Category, CategoryRequirement, ComponentSpecification, ComponentOffer, ComponentImage, ComponentSeller, User, Configuration, ConfigurationItem],
+        migrations: [ComponentPrice1797897600000, RemoveComponentFlags1798243200000],
+        migrationsRun: true,
         synchronize: config.get<string>('DB_SYNCHRONIZE', 'false') === 'true',
         options: {
           encrypt: true,

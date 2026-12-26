@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { Component } from './entities/component.entity';
 import { ComponentOffersService } from './component-offers.service';
 
@@ -19,7 +19,7 @@ export class AmdCatalogService {
   async enrichMissingPrices() {
     this.cancelRequested = false;
     // Do not look up items already confirmed as discontinued.
-    const components = (await this.components.find({ where: { isArchived: false }, relations: { offers: true } })).filter((component) => !component.offers.length);
+    const components = await this.components.find({ where: { price: IsNull() } });
     let updatedPrices = 0;
     let skipped = 0;
     let failed = 0;
@@ -37,8 +37,6 @@ export class AmdCatalogService {
           return;
         }
 
-        component.isArchived = false;
-        await this.components.save(component);
         await this.offers.replaceSource(component.id, this.source, [{ shop: this.source, price: product.price, url: product.url }]);
         updatedPrices += 1;
       } catch (error) {

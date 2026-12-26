@@ -57,7 +57,7 @@ export class OpenDbImportService {
     this.cancelRequested = false;
     const categories = new Map<string, Category>((await this.categories.find()).map((item) => [item.slug, item] as [string, Category]));
     const onlinerByCategory = new Map<string, OnlinerCandidate[]>();
-    for (const component of await this.components.find({ where: { sourceName: ONLINER_SOURCE_NAME, isArchived: false }, relations: { categoryEntity: true } })) {
+    for (const component of await this.components.find({ where: { sourceName: ONLINER_SOURCE_NAME }, relations: { categoryEntity: true } })) {
       const slug = component.categoryEntity?.slug;
       if (!slug) continue;
       const values = onlinerByCategory.get(slug) ?? [];
@@ -104,7 +104,6 @@ export class OpenDbImportService {
       for (const file of selected) {
         if (this.cancelRequested) break;
         try {
-          const externalId = (file.name as string).replace(/\.json$/i, '');
           const data = await this.fetchJson<OpenDbRecord>(`${RAW_ROOT}/${mapping.folder}/${file.name}`, {
             'User-Agent': 'PC-Configurator-OpenDB-Importer',
           });
@@ -123,26 +122,24 @@ export class OpenDbImportService {
             if (!existing) {
               skipped += 1;
             } else {
-          const details = this.buildDescription(mapping.slug, data);
-          const existingSpecifications = await this.componentSpecifications.object(existing.id);
-          const specifications = this.mergeSpecifications(JSON.stringify(existingSpecifications), mapping.slug, data);
-          const record = this.components.create({
-            ...(existing ? { id: existing.id } : {}),
-            categoryId: existing.categoryId,
-            categoryEntity: existing.categoryEntity,
-            manufacturer: existing.manufacturer,
-            model: existing.model,
-            // Existing catalogue text and facts are authoritative. OpenDB only
-            // fills the blanks that Onliner did not provide.
-            description: existing.description?.trim() || details.slice(0, 4000),
-            imageSource: existing?.imageSource ?? null,
-            sourceName: ONLINER_SOURCE_NAME,
-            externalId: existing.externalId,
-            manufacturerPartNumber: existing.manufacturerPartNumber ?? (data.metadata?.part_numbers?.[0]?.trim().slice(0, 180) || null),
-          });
-          const saved = await this.components.save(record);
-          await this.componentSpecifications.replace(saved.id, specifications, SOURCE_NAME);
-          updated += 1;
+              const details = this.buildDescription(mapping.slug, data);
+              const record = this.components.create({
+                id: existing.id,
+                categoryId: existing.categoryId,
+                categoryEntity: existing.categoryEntity,
+                manufacturer: existing.manufacturer,
+                model: existing.model,
+                // Existing catalogue text and facts are authoritative. OpenDB only
+                // fills the blanks that Onliner did not provide.
+                description: existing.description?.trim() || details.slice(0, 4000),
+                imageSource: existing?.imageSource ?? null,
+                sourceName: ONLINER_SOURCE_NAME,
+                externalId: existing.externalId,
+                manufacturerPartNumber: existing.manufacturerPartNumber ?? (data.metadata?.part_numbers?.[0]?.trim().slice(0, 180) || null),
+              });
+              await this.componentSpecifications.saveComponent(record, previous =>
+                this.mergeSpecifications(JSON.stringify(previous), mapping.slug, data), SOURCE_NAME, 'import');
+              updated += 1;
             }
           }
         } catch (error) {

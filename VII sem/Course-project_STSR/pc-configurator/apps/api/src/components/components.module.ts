@@ -1,3 +1,5 @@
+import { QuantityLimitsService } from './quantity-limits.service';
+import { CategoryRequirement } from './entities/category-requirement.entity';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Component } from './entities/component.entity';
@@ -26,9 +28,9 @@ import { ComponentSpecificationsService } from './component-specifications.servi
 import { ReplacementRecommendationService } from './replacement-recommendation.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Component, Category, ComponentSpecification, ComponentOffer, ComponentImage, ComponentSeller]), AuthModule],
+  imports: [TypeOrmModule.forFeature([Component, Category, CategoryRequirement, ComponentSpecification, ComponentOffer, ComponentImage, ComponentSeller]), AuthModule],
   controllers: [ComponentsController, CategoriesController, OpenDbImportController],
-  providers: [ComponentsService, CategoriesService, OpenDbImportService, CompatibilityService, ReplacementRecommendationService, CatalogDataImportService, OnlinerDirectImportService, OnlinerImagesService, OnlinerPartNumbersService, IcecatImagesService, IcecatSpecificationsService, ComponentSpecificationsService, ComponentOffersService, ComponentImagesService],
-  exports: [ComponentsService, CategoriesService, CompatibilityService],
+  providers: [QuantityLimitsService, ComponentsService, CategoriesService, OpenDbImportService, CompatibilityService, ReplacementRecommendationService, CatalogDataImportService, OnlinerDirectImportService, OnlinerImagesService, OnlinerPartNumbersService, IcecatImagesService, IcecatSpecificationsService, ComponentSpecificationsService, ComponentOffersService, ComponentImagesService],
+  exports: [QuantityLimitsService, ComponentsService, CategoriesService, CompatibilityService],
 })
 export class ComponentsModule {}

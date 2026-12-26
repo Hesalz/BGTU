@@ -28,7 +28,7 @@ export class IcecatSpecificationsService {
     const password = this.config.get<string>('ICECAT_PASSWORD');
     if (!username || !password) throw new ServiceUnavailableException('Укажите ICECAT_USERNAME и ICECAT_PASSWORD в .env и перезапустите приложение.');
 
-    const items = (await this.components.find({ where: { isArchived: false } }))
+    const items = (await this.components.find())
       .filter((item) => Boolean(this.partNumber(item)));
     this.progress = { ...emptyProgress(), running: true, total: items.length };
     try {
@@ -68,14 +68,17 @@ export class IcecatSpecificationsService {
       this.progress.notFound += 1;
       return;
     }
-    const existing = await this.componentSpecifications.object(item.id);
-    const merged = this.mergeMissing(existing, incoming);
-    if (JSON.stringify(existing) === JSON.stringify(merged)) {
+    let changed = false;
+    await this.componentSpecifications.saveComponent({ id: item.id }, previous => {
+      const merged = this.mergeMissing(previous, incoming);
+      changed = Object.keys(merged).some(key => merged[key] !== previous[key]);
+      return merged;
+    }, 'Open Icecat', 'import');
+    if (!changed) {
       this.progress.skipped += 1;
       this.progress.unchanged += 1;
       return;
     }
-    await this.componentSpecifications.replace(item.id, merged, 'Open Icecat');
     this.progress.updated += 1;
     this.progress.lastMessage = `${item.model}: добавлено характеристик Icecat`;
   }

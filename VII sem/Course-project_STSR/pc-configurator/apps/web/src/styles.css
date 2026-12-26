@@ -544,33 +544,6 @@ h2 em {
 .draft-label {
   color: #d7a34b;
 }
-.summary-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 140px;
-}
-.plus-circle {
-  width: 38px;
-  height: 38px;
-  display: grid;
-  place-items: center;
-  border: 1px dashed #555;
-  border-radius: 50%;
-  color: var(--red);
-  margin-bottom: 5px;
-}
-.summary-empty strong {
-  font-size: 10px;
-  font-weight: 600;
-}
-.summary-empty > span {
-  color: #777;
-  font-size: 9px;
-}
 .summary-footer {
   display: flex;
   justify-content: space-between;
@@ -606,6 +579,7 @@ h2 em {
   line-height: 1.5;
 }
 .compatibility-finding > span { flex: 1 1 0; min-width: 0; }
+.finding-count { white-space: nowrap; margin-left: 4px; font-variant-numeric: tabular-nums; }
 .compatibility-finding + .compatibility-finding {
   margin-top: 8px;
 }
@@ -622,6 +596,7 @@ h2 em {
   font-size: 12px;
 }
 .replacement-tools button {
+  overflow-wrap: anywhere;
   border: 1px solid currentColor;
   border-radius: 4px;
   background: transparent;
@@ -1214,60 +1189,11 @@ h2 em {
   gap: 8px;
   margin-top: 8px;
 }
-.component-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.component-row {
-  display: grid;
-  grid-template-columns: 74px minmax(0, 1fr) auto auto;
-  gap: 18px;
-  align-items: center;
-  background: #2b2b2b;
-  border: 1px solid #3b3b3b;
-  border-radius: 10px;
-  padding: 16px;
-}
-.component-image {
-  width: 74px;
-  height: 74px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #d52b35;
-  background: #202020;
-  border-radius: 8px;
-  overflow: hidden;
-}
-.component-image img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.component-main {
-  min-width: 0;
-}
 .component-category {
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #d52b35;
-}
-.component-main h3 {
-  margin: 5px 0;
-  font-size: 16px;
-  color: #fff;
-}
-.component-main p {
-  margin: 0 0 6px;
-  font-size: 13px;
-  color: #aaa;
-  overflow-wrap: anywhere;
-}
-.component-main small {
-  color: #888;
-  font-size: 12px;
 }
 .component-price {
   display: flex;
@@ -1391,21 +1317,9 @@ h2 em {
   opacity: 0.6;
   cursor: wait;
 }
-.muted-button {
-  color: #999;
-  cursor: default;
-}
 @media (max-width: 900px) {
   .catalog-toolbar {
     grid-template-columns: 1fr 1fr;
-  }
-  .component-row {
-    grid-template-columns: 60px minmax(0, 1fr) auto;
-    gap: 12px;
-  }
-  .component-image {
-    width: 60px;
-    height: 60px;
   }
   .component-actions {
     grid-column: 2 / 4;
@@ -1418,13 +1332,6 @@ h2 em {
   }
   .catalog-search {
     grid-column: span 1;
-  }
-  .component-row {
-    grid-template-columns: 52px minmax(0, 1fr);
-  }
-  .component-image {
-    width: 52px;
-    height: 52px;
   }
   .component-price {
     grid-column: 2;
@@ -1685,14 +1592,6 @@ h2 em {
     transform: translateY(0);
   }
 }
-.selected-components {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  margin: 12px 0;
-  max-height: 250px;
-  overflow: auto;
-}
 .selected-component {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto 26px;
@@ -1802,11 +1701,6 @@ h2 em {
 .catalog-import-options button:hover:not(:disabled) { background: #342425; }
 .catalog-import-options strong { font-size: 12px; }
 .catalog-import-options span { color: #aaa; font-size: 11px; line-height: 1.35; }
-.source-link {
-  color: #f08086;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .import-success {
   padding: 12px 14px;
   border: 1px solid #315c42;
@@ -1864,6 +1758,10 @@ h2 em {
   line-height: 1.7;
   margin: 0;
 }
+.details-modal .details-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .specification-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1908,9 +1806,6 @@ h2 em {
   font-size: 11px;
   line-height: 1.5;
 }
-.component-main small:empty {
-  display: none;
-}
 @media (max-width: 560px) {
   .specification-grid {
     grid-template-columns: 1fr;
@@ -1921,26 +1816,7 @@ h2 em {
   }
 }
 
-/* Stage 07: visible key specs in catalog and grouped full specifications */
-.component-key-specs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 12px;
-  margin: 7px 0 8px;
-}
-.component-key-specs span {
-  display: inline-block;
-  color: #d2d2d2;
-  font-size: 11px;
-  line-height: 1.5;
-}
-.component-key-specs b {
-  color: #fff;
-  font-weight: 600;
-}
-.component-main p {
-  line-height: 1.55;
-}
+/* Grouped specifications in the details dialog. */
 .specification-groups {
   display: flex;
   flex-direction: column;
@@ -2027,13 +1903,6 @@ h2 em {
 .selected-component button {
   width: 28px;
   height: 28px;
-}
-.summary-empty strong {
-  font-size: 13px;
-}
-.summary-empty > span {
-  font-size: 11px;
-  text-align: center;
 }
 .summary-header {
   font-size: 9px;
@@ -2128,13 +1997,6 @@ h2 em {
 .import-success {
   animation: configuration-message-in 0.2s ease-out;
 }
-.selected-components {
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  min-width: 0;
-  width: 100%;
-}
 .selected-component {
   grid-template-columns: minmax(0, 1fr) auto 28px;
   width: 100%;
@@ -2187,9 +2049,6 @@ h2 em {
   line-height: 1.2;
 }
 @media (max-width: 560px) {
-  .selected-components {
-    max-height: 280px;
-  }
   .selected-component {
     grid-template-columns: minmax(0, 1fr) auto 28px;
     gap: 8px;
@@ -2344,7 +2203,7 @@ html {
   /* Name, quantity, price and removal are separate cells.  The previous
      three-column grid pushed the remove button onto another row whenever a
      quantity control was present, leaving the price outside its row. */
-  grid-template-columns: minmax(0, 1fr) 78px minmax(112px, auto) 28px;
+  grid-template-columns: minmax(0, 1fr) 90px minmax(112px, auto) 28px;
   align-items: center;
   gap: 7px;
   min-width: 0;
@@ -2408,6 +2267,10 @@ html {
   font-size: 10px;
   white-space: nowrap;
 }
+.component-quantity .quantity-exceeded {
+  color: #ff9393;
+  font-weight: 700;
+}
 .component-quantity button {
   display: inline-flex;
   align-items: center;
@@ -2451,13 +2314,11 @@ html {
 }
 
 /* Stage 14: keep the build list scrollable without showing browser scrollbars. */
-.build-category-slots,
-.selected-components {
+.build-category-slots {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
-.build-category-slots::-webkit-scrollbar,
-.selected-components::-webkit-scrollbar {
+.build-category-slots::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
@@ -2627,21 +2488,31 @@ html {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  min-height: 54px;
-  margin-bottom: 12px;
+  margin: 0 0 12px;
+  font-size: 11px;
+  line-height: 1.4;
 }
-.card-specs span {
+.card-specs > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.card-specs dt {
+  max-width: 62%;
+  flex-shrink: 0;
+  color: #b6b6b6;
+}
+.card-specs dd {
+  min-width: 0;
+  margin: 0;
   display: -webkit-box;
   overflow: hidden;
-  color: #aaa;
-  font-size: 10px;
-  line-height: 1.45;
-  -webkit-line-clamp: 1;
+  color: #f0f0f0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-}
-.card-specs b {
-  color: #ddd;
-  font-weight: 600;
 }
 .component-card-bottom {
   display: flex;
@@ -2668,6 +2539,41 @@ html {
 .component-card-bottom .component-actions button {
   width: 31px;
   height: 31px;
+}
+.component-card-bottom.card-admin-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  container-type: inline-size;
+}
+.card-admin-footer .component-price {
+  grid-column: 1;
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  white-space: normal;
+}
+.card-admin-footer .component-price strong {
+  font-variant-numeric: tabular-nums;
+}
+.card-admin-footer .card-admin-actions {
+  grid-column: 2;
+  flex-wrap: nowrap;
+}
+.card-admin-footer .card-build-actions {
+  grid-column: 1 / -1;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.card-admin-footer .card-build-actions > button:first-child {
+  flex: 1;
+  gap: 6px;
+  font-size: 12px;
+}
+@container (max-width: 210px) {
+  .card-admin-footer .card-build-actions > button:first-child span { display: none; }
+  .card-admin-footer .component-price strong { font-size: 15px; }
+  .card-admin-footer .catalog-component-quantity { gap: 3px; }
 }
 .details-gallery {
   display: flex;
@@ -2839,9 +2745,6 @@ html {
   .component-card-body h3 {
     min-height: auto;
   }
-  .card-specs {
-    min-height: auto;
-  }
   .component-card-bottom {
     flex-direction: row;
     align-items: center;
@@ -2849,9 +2752,6 @@ html {
 }
 
 /* Stage 24: isolate catalog imagery from card content and use Icecat preview sizes. */
-.component-grid {
-  grid-auto-rows: 1fr;
-}
 .component-card {
   height: 100%;
   min-height: 0;
@@ -3166,4 +3066,41 @@ html, body, .app-shell { max-width: 100%; overflow-x: hidden; }
     order: 4;
     flex: 0 0 24px;
   }
+}
+
+.required-specifications, .extra-specifications { border: 1px solid #484848; border-radius: 8px; padding: 1rem; min-width: 0; }
+.required-specifications legend, .extra-specifications legend { padding: 0 .4rem; font-weight: 600; }
+.extra-specifications { font-size: 13px; }
+.extra-specifications legend { font-size: 1rem; }
+.extra-specifications .field-hint { margin: 0 0 10px; }
+.extra-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px;
+  gap: 8px;
+  align-items: start;
+  margin-bottom: 10px;
+}
+.extra-parts { display: grid; gap: 8px; min-width: 0; }
+.extra-row small { grid-column: 1 / -1; color: #ff9393; }
+.extra-row input:user-invalid { border-color: #ef6565; }
+.extra-add, .extra-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  border: 1px solid #505050;
+  border-radius: 8px;
+  background: #242424;
+  color: #ddd;
+  font: inherit;
+  cursor: pointer;
+}
+.extra-add { width: 100%; border-style: dashed; }
+.extra-add:hover, .extra-remove:hover { color: #fff; border-color: var(--red); }
+@media (max-width: 560px) {
+  .extra-row { grid-template-columns: minmax(0, 1fr) 40px; }
+  .extra-row + .extra-row { border-top: 1px solid #454545; padding-top: 10px; }
+  .extra-remove { grid-column: 2; grid-row: 1; }
+  .extra-row > :nth-child(2) { grid-column: 1 / -1; }
 }

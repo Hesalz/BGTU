@@ -1,3 +1,4 @@
+import { parseSpecificationValue } from './specification-values';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -24,9 +25,10 @@ export class ComponentsService {
   ) {}
 
   async findAll(filters: QueryComponentsDto): Promise<Component[] | { items: Component[]; total: number; page: number; pageSize: number }> {
+    if (filters.minPrice !== undefined && filters.maxPrice !== undefined && filters.minPrice > filters.maxPrice) {
+      throw new BadRequestException('Минимальная цена не может быть больше максимальной.');
+    }
     const query = this.componentsRepository.createQueryBuilder('component');
-
-    if (!filters.includeArchived) query.andWhere('component.isArchived = :archived', { archived: false });
 
     if (filters.categoryId) query.andWhere('component.categoryId = :categoryId', { categoryId: filters.categoryId });
     if (filters.search?.trim()) {
@@ -36,8 +38,8 @@ export class ComponentsService {
     if (filters.manufacturer?.trim()) query.andWhere('component.manufacturer LIKE :manufacturer', { manufacturer: `%${filters.manufacturer.trim()}%` });
     const manufacturers = filters.manufacturers?.split('|').map((value) => value.trim()).filter(Boolean) ?? [];
     if (manufacturers.length) query.andWhere('component.manufacturer IN (:...manufacturers)', { manufacturers });
-    if (filters.minPrice !== undefined) query.andWhere('(SELECT MIN(price) FROM component_offers WHERE component_id = component.id) >= :minPrice', { minPrice: filters.minPrice });
-    if (filters.maxPrice !== undefined) query.andWhere('(SELECT MIN(price) FROM component_offers WHERE component_id = component.id) <= :maxPrice', { maxPrice: filters.maxPrice });
+    if (filters.minPrice !== undefined) query.andWhere('component.price >= :minPrice', { minPrice: filters.minPrice });
+    if (filters.maxPrice !== undefined) query.andWhere('component.price <= :maxPrice', { maxPrice: filters.maxPrice });
     const specificationAliases: Record<string, string[]> = {
       socket: ['socket', 'Сокет', 'Сокет процессора'],
       memory_type: ['memory_type', 'ram_type', 'Тип памяти', 'Тип'],
@@ -51,8 +53,17 @@ export class ComponentsService {
       supported_power_supply_form_factors: ['supported_power_supply_form_factors', 'Форм-фактор блока питания'],
       modular: ['modular', 'Модульное подключение кабелей питания'],
     };
-    try {
-      const parsed = filters.specificationFilters ? JSON.parse(filters.specificationFilters) as Record<string, unknown> : {};
+    if (filters.specificationFilters !== undefined) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(filters.specificationFilters);
+      } catch {
+        throw new BadRequestException('Некорректный формат фильтров характеристик.');
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+          Object.entries(parsed).some(([key, value]) => !key.trim() || key.length > 160 || typeof value !== 'string')) {
+        throw new BadRequestException('Фильтры характеристик должны содержать названия и текстовые значения.');
+      }
       Object.entries(parsed).forEach(([key, requested], index) => {
         const value = typeof requested === 'string' ? requested.trim() : '';
         if (!value) return;
@@ -62,7 +73,7 @@ export class ComponentsService {
           });
           return;
         }
-        const keys = specificationAliases[key] ?? [key];
+        const keys = Object.hasOwn(specificationAliases, key) ? specificationAliases[key] : [key];
         const keyParameter = `specKeys${index}`;
         const valueParameter = `specValue${index}`;
         const normalizedRequestedValue = key === 'form_factor'
@@ -78,14 +89,11 @@ export class ComponentsService {
           [valueParameter]: `%${normalizedRequestedValue}%`,
         });
       });
-    } catch {
-      // Invalid filter JSON is ignored; the public catalogue remains available.
     }
     if (filters.sort === 'price-asc' || filters.sort === 'price-desc') {
-      const lowestPrice = '(SELECT MIN(offer.price) FROM component_offers offer WHERE offer.component_id = component.id)';
       query
-        .orderBy(`CASE WHEN ${lowestPrice} IS NULL THEN 1 ELSE 0 END`, 'ASC')
-        .addOrderBy(lowestPrice, filters.sort === 'price-asc' ? 'ASC' : 'DESC')
+        .orderBy('CASE WHEN component.price IS NULL THEN 1 ELSE 0 END', 'ASC')
+        .addOrderBy('component.price', filters.sort === 'price-asc' ? 'ASC' : 'DESC')
         .addOrderBy('component.id', 'ASC');
     } else {
       query
@@ -170,8 +178,7 @@ export class ComponentsService {
     for (const row of rows) {
       const canonicals = requested.filter((key) => (aliases[key] ?? [key]).some((alias) => alias.toLowerCase() === row.key.toLowerCase()));
       if (!canonicals.length) continue;
-      let value: unknown = row.valueJson;
-      try { value = JSON.parse(row.valueJson); } catch { /* legacy plain text */ }
+      const value = parseSpecificationValue(row.valueJson);
       if (typeof value !== 'string' && typeof value !== 'number') continue;
       const text = String(value).trim();
       if (!text || /^(?:нет|no|none)$/i.test(text)) continue;
@@ -188,14 +195,12 @@ export class ComponentsService {
     const manufacturerRows = await this.componentsRepository.createQueryBuilder('component')
       .select('DISTINCT component.manufacturer', 'manufacturer')
       .where('component.category_id = :categoryId', { categoryId })
-      .andWhere('component.isArchived = :archived', { archived: false })
       .orderBy('component.manufacturer', 'ASC')
       .getRawMany<{ manufacturer: string }>();
     if (category.slug === 'storage') {
       const storageKindRows = await this.componentsRepository.createQueryBuilder('component')
         .select('component.model', 'model').addSelect('component.description', 'description')
         .where('component.category_id = :categoryId', { categoryId })
-        .andWhere('component.isArchived = :archived', { archived: false })
         .getRawMany<{ model: string; description: string | null }>();
       storageKindRows.forEach((row) => {
         const searchable = `${row.model ?? ''} ${row.description ?? ''}`;
@@ -210,38 +215,42 @@ export class ComponentsService {
   }
 
   async create(dto: CreateComponentDto): Promise<Component> {
-    const category = await this.categoriesRepository.findOne({ where: { id: dto.categoryId } });
-    if (!category) throw new BadRequestException('Указанная категория не существует');
-    const { categoryId: _categoryId, specifications: _specifications, powerW, imageUrl, imageUrls, imagePreviewUrl, imagePreviewUrls, ...fields } = dto;
-    const component = this.componentsRepository.create({
-      ...fields,
-      categoryId: category.id,
-      categoryEntity: category,
-    });
-    const saved = await this.componentsRepository.save(component);
-    await this.syncSpecifications(saved.id, dto.specifications);
-    await this.syncPower(saved.id, powerW);
-    if (this.hasImageInput(dto)) await this.componentImages.replace(saved.id, this.imageInputs(imageUrl, imageUrls, imagePreviewUrl, imagePreviewUrls));
-    this.events.publish('catalog');
-    return saved;
+    return this.saveComponent(dto);
   }
 
   async update(id: string, dto: UpdateComponentDto): Promise<Component> {
-    const component = await this.findOne(id);
-    if (dto.categoryId) {
-      const category = await this.categoriesRepository.findOne({ where: { id: dto.categoryId } });
-      if (!category) throw new BadRequestException('Указанная категория не существует');
-      component.categoryId = category.id;
-      component.categoryEntity = category;
+    return this.saveComponent(dto, id);
+  }
+
+  private async saveComponent(dto: UpdateComponentDto, id?: string) {
+    const { categoryId, specifications, powerW, imageUrl, imageUrls, imagePreviewUrl, imagePreviewUrls, ...fields } = dto;
+    if (categoryId && !await this.categoriesRepository.existsBy({ id: categoryId })) {
+      throw new BadRequestException('Указанная категория не существует');
     }
-    const { categoryId: _categoryId, specifications: _specifications, powerW, imageUrl, imageUrls, imagePreviewUrl, imagePreviewUrls, ...fields } = dto;
-    Object.assign(component, fields);
-    const saved = await this.componentsRepository.save(component);
-    if (dto.specifications !== undefined) await this.syncSpecifications(saved.id, dto.specifications);
-    if (powerW !== undefined) await this.syncPower(saved.id, powerW);
+    if (new Set([imageUrl, ...parseImageUrls(imageUrls)].filter(Boolean)).size > 12) {
+      throw new BadRequestException('Можно добавить не более 12 изображений вместе с основным.');
+    }
+    const saved = await this.componentSpecifications.saveComponent({ ...fields, id, categoryId }, previous => {
+      const values = specifications === undefined ? previous : this.parseSpecifications(specifications);
+      if (specifications !== undefined) {
+        const keys = new Set<string>();
+        for (const [key, value] of Object.entries(values)) {
+          const normalized = key.trim().toLowerCase();
+          if (!normalized || key.length > 160) throw new BadRequestException('Название характеристики должно содержать от 1 до 160 символов.');
+          if (keys.has(normalized)) throw new BadRequestException('Название характеристики повторяется: ' + key);
+          keys.add(normalized);
+          if (value == null || (typeof value === 'string' && !value.trim())) {
+            throw new BadRequestException('Укажите значение характеристики «' + key + '».');
+          }
+        }
+      }
+      if (powerW === null) delete values.wattage;
+      else if (powerW !== undefined) values.wattage = powerW;
+      return values;
+    }, 'Ручное редактирование');
     if (this.hasImageInput(dto)) await this.componentImages.replace(saved.id, this.imageInputs(imageUrl, imageUrls, imagePreviewUrl, imagePreviewUrls));
     this.events.publish('catalog');
-    return saved;
+    return this.findOne(saved.id);
   }
 
   async remove(id: string): Promise<void> {
@@ -250,29 +259,24 @@ export class ComponentsService {
     this.events.publish('catalog');
   }
 
-  private async syncSpecifications(componentId: string, value: string | null | undefined) {
-    if (!value?.trim()) return this.componentSpecifications.replace(componentId, {}, 'Ручное редактирование');
+  private parseSpecifications(value: string | null): Record<string, unknown> {
+    if (!value?.trim()) return {};
     try {
       const parsed: unknown = JSON.parse(value);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        await this.componentSpecifications.replace(componentId, parsed as Record<string, unknown>, 'Ручное редактирование');
-        return;
+        return parsed as Record<string, unknown>;
       }
     } catch { /* Plain key-value text is handled below. */ }
     const entries: Record<string, string> = {};
     value.split(/\r?\n/).forEach((line) => {
       const pair = line.match(/^\s*([^:：]+)\s*[:：]\s*(.+)\s*$/);
-      if (pair) entries[pair[1].trim()] = pair[2].trim();
+      if (!line.trim()) return;
+      if (!pair || !pair[1].trim() || !pair[2].trim() || Object.hasOwn(entries, pair[1].trim())) {
+        throw new BadRequestException('Проверьте названия и значения характеристик.');
+      }
+      entries[pair[1].trim()] = pair[2].trim();
     });
-    await this.componentSpecifications.replace(componentId, entries, 'Ручное редактирование');
-  }
-
-  private async syncPower(componentId: string, value: number | null | undefined) {
-    if (value === undefined) return;
-    const specifications = await this.componentSpecifications.object(componentId);
-    if (value == null) delete specifications.wattage;
-    else specifications.wattage = value;
-    await this.componentSpecifications.replace(componentId, specifications, 'Ручное редактирование');
+    return entries;
   }
 
   private hasImageInput(dto: CreateComponentDto | UpdateComponentDto) {

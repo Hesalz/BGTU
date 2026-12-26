@@ -1,3 +1,4 @@
+import { parseWattage, specificationValues } from '../specification-values';
 import {
   Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, OneToMany,
   PrimaryGeneratedColumn, UpdateDateColumn,
@@ -24,6 +25,9 @@ export class Component {
 
   @Column({ type: 'nvarchar', length: 180 })
   model: string;
+
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
+  price: number | null;
 
   @Column({ type: 'nvarchar', length: 'MAX', nullable: true })
   description: string | null;
@@ -61,24 +65,18 @@ export class Component {
 
   toJSON() {
     const normalizedSpecifications = this.specificationEntries?.length
-      ? Object.fromEntries(this.specificationEntries.map((entry) => {
-        try { return [entry.key, JSON.parse(entry.valueJson)]; }
-        catch { return [entry.key, entry.valueJson]; }
-      }))
+      ? specificationValues(this.specificationEntries)
       : null;
     const offers = [...(this.offers ?? [])].sort((left, right) => Number(left.price) - Number(right.price));
-    const lowestOffer = offers[0];
-    const wattage = normalizedSpecifications?.wattage;
-    const powerW = Number(String(wattage ?? '').replace(',', '.').match(/\d+(?:\.\d+)?/)?.[0]);
+    const matchingOffer = offers.find(offer => Number(offer.price) === this.price);
     return {
       ...this,
       category: this.categoryEntity?.slug ?? null,
       specifications: JSON.stringify(normalizedSpecifications ?? {}),
-      price: lowestOffer ? Number(lowestOffer.price) : null,
       priceOffers: JSON.stringify(offers.map((offer) => ({ shop: offer.seller?.name ?? '', price: Number(offer.price), url: offer.url, source: offer.sourceName }))),
-      priceSource: lowestOffer?.sourceName ?? null,
-      priceUrl: lowestOffer?.url ?? null,
-      powerW: Number.isFinite(powerW) ? powerW : null,
+      priceSource: matchingOffer?.sourceName ?? null,
+      priceUrl: matchingOffer?.url ?? null,
+      powerW: parseWattage(normalizedSpecifications?.wattage),
       imageUrl: this.imageUrl,
       imageUrls: JSON.stringify(this.galleryUrls()),
       imagePreviewUrl: this.imagePreviewUrl,
@@ -97,9 +95,6 @@ export class Component {
 
   @Column({ type: 'nvarchar', length: 120, nullable: true, name: 'image_source' })
   imageSource: string | null;
-
-  @Column({ type: 'bit', name: 'is_archived', default: false })
-  isArchived: boolean;
 
   @CreateDateColumn({ name: 'created_at', type: 'datetime2' })
   createdAt: Date;

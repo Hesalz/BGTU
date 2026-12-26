@@ -1,13 +1,14 @@
-import { ArrayMaxSize, IsArray, IsNotEmpty, IsString } from 'class-validator';
+import { ArrayMaxSize, IsArray, Matches } from 'class-validator';
+
+export const MAX_BUILD_ITEMS = 1024;
+export const BUILD_SIZE_MESSAGE = `В одном запросе можно передать до ${MAX_BUILD_ITEMS} экземпляров комплектующих.`;
+
+// Older catalogs can contain GUIDs of any version.
+export const componentIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 export class CheckCompatibilityDto {
   @IsArray()
-  @ArrayMaxSize(32)
-  // Existing databases can contain UUIDs created by earlier versions or
-  // externally supplied stable identifiers. The service resolves only records
-  // that actually exist in the catalog, so requiring UUID v4 here is needlessly
-  // strict and prevents checking an otherwise valid current build.
-  @IsString({ each: true })
-  @IsNotEmpty({ each: true })
+  @ArrayMaxSize(MAX_BUILD_ITEMS, { message: BUILD_SIZE_MESSAGE })
+  @Matches(componentIdPattern, { each: true, message: 'Некорректный идентификатор комплектующей.' })
   componentIds: string[];
 }

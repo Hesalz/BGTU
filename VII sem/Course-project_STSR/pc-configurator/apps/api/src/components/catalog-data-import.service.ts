@@ -1,3 +1,4 @@
+import { parseDecimal, validHttpUrl } from '../validation';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { inflateRawSync } from 'node:zlib';
@@ -8,9 +9,6 @@ import { Component } from './entities/component.entity';
 import { ComponentOffersService } from './component-offers.service';
 import { ComponentImagesService, type ComponentImageInput } from './component-images.service';
 import { mergeImageUrls } from './component-images';
-import type ExcelJS from 'exceljs';
-
-type ImportedOffer = { shop: string; price: number; url: string | null; source?: string };
 
 @Injectable()
 export class CatalogDataImportService {
@@ -26,7 +24,6 @@ export class CatalogDataImportService {
     let updated = 0;
     let unmatched = 0;
     let invalid = 0;
-    const offersClearedFor = new Set<string>();
 
     for (const row of dto.rows) {
       const partNumber = this.key(row.partNumber ?? '');
@@ -35,8 +32,8 @@ export class CatalogDataImportService {
       if (matches.length !== 1) { unmatched += 1; continue; }
 
       const component = matches[0];
-      const images = this.apply(component, row, source, offersClearedFor);
-      await this.components.save(component);
+      const images = this.prepareImages(component, row, source);
+      if (images) await this.components.update(component.id, { imageSource: component.imageSource });
       const offers = (row.priceOffers ?? []).map((offer) => ({ shop: offer.shop, price: Number(offer.price), url: offer.url ?? row.productUrl ?? null }));
       if (offers.length) await this.componentOffers.replaceSource(component.id, source, offers);
       else if (row.price != null) await this.componentOffers.replaceSource(component.id, source, [{ shop: source, price: row.price, url: row.productUrl ?? null }]);
@@ -48,6 +45,9 @@ export class CatalogDataImportService {
 
   async importFile(file: { originalname: string; mimetype: string; buffer: Buffer }, sourceOverride?: string) {
     if (!file?.buffer?.length) throw new BadRequestException('Файл прайса пуст или не был передан.');
+    if (sourceOverride !== undefined && (typeof sourceOverride !== 'string' || !sourceOverride.trim() || sourceOverride.trim().length > 120)) {
+      throw new BadRequestException('Укажите название источника длиной от 1 до 120 символов.');
+    }
     const extension = file.originalname.toLowerCase().split('.').pop();
     if (!['csv', 'xlsx'].includes(extension ?? '')) {
       throw new BadRequestException('Поддерживаются только файлы CSV и XLSX.');
@@ -85,19 +85,30 @@ export class CatalogDataImportService {
     const offerUrlColumn = column('offerUrl', 'offer url', 'ссылка на предложение');
 
     const rows: CatalogDataRowDto[] = [];
-    for (const values of matrix.slice(headerRowIndex + 1)) {
+    for (let index = headerRowIndex + 1; index < matrix.length; index++) {
+      const values = matrix[index];
       const cell = (index: number | undefined) => index === undefined ? '' : (values[index] ?? '').trim();
       const partNumber = cell(partColumn);
       if (!partNumber) continue;
 
       const manufacturer = cell(manufacturerColumn) || undefined;
-      const price = this.parsePrice(cell(priceColumn));
+      const rawPrice = cell(priceColumn);
+      const price = this.parsePrice(rawPrice);
+      if (rawPrice && price == null) {
+        throw new BadRequestException('Строка ' + (index + 1) + '. Укажите положительную цену с точностью до двух знаков после запятой.');
+      }
       const productUrl = cell(productUrlColumn) || undefined;
       const imageUrl = cell(imageColumn) || undefined;
-      const imageUrls = cell(imageUrlsColumn).split(/[;|\n]/).map((value) => value.trim()).filter(Boolean).slice(0, 12);
+      const imageUrls = cell(imageUrlsColumn).split(/[;|\n]/).map((value) => value.trim()).filter(Boolean);
       const shop = cell(shopColumn);
       const offerUrl = cell(offerUrlColumn) || productUrl;
 
+      const urls = [productUrl, offerUrl, imageUrl, ...imageUrls].filter(url => url !== undefined);
+      if (!urls.every(validHttpUrl)) throw new BadRequestException('Строка ' + (index + 1) + '. Проверьте ссылки на товар и изображения.');
+      if (new Set([imageUrl, ...imageUrls].filter(Boolean)).size > 12) {
+        throw new BadRequestException('Строка ' + (index + 1) + '. Допускается до 12 изображений.');
+      }
+      if (shop.length > 160) throw new BadRequestException('Строка ' + (index + 1) + '. Название магазина длиннее 160 символов.');
       const item: CatalogDataRowDto = { partNumber, manufacturer, productUrl, imageUrl, imageUrls };
       if (shop && price != null) item.priceOffers = [{ shop, price, url: offerUrl }];
       else if (price != null) item.price = price;
@@ -243,19 +254,10 @@ export class CatalogDataImportService {
 
   private matches(component: Component, partNumber: string, manufacturer?: string) {
     if (manufacturer?.trim() && this.key(component.manufacturer) !== this.key(manufacturer)) return false;
-    return this.partNumbers(component).some((value) => this.key(value) === partNumber);
+    return this.key(component.manufacturerPartNumber ?? '') === partNumber;
   }
 
-  private apply(component: Component, row: CatalogDataRowDto, source: string, offersClearedFor: Set<string>): ComponentImageInput[] | null {
-
-    const incomingOffers: ImportedOffer[] = (row.priceOffers ?? [])
-      .filter((offer) => Number.isFinite(Number(offer.price)) && Number(offer.price) > 0)
-      .map((offer) => ({ shop: offer.shop.trim(), price: Number(offer.price), url: offer.url?.trim() || row.productUrl?.trim() || null, source }));
-    if (incomingOffers.length) {
-      offersClearedFor.add(component.id);
-      const cheapest = incomingOffers.reduce((best, offer) => offer.price < best.price ? offer : best, incomingOffers[0]);
-    }
-
+  private prepareImages(component: Component, row: CatalogDataRowDto, source: string): ComponentImageInput[] | null {
     const incomingImages = [...new Set([
       ...(row.imageUrl?.trim() ? [row.imageUrl.trim()] : []),
       ...(row.imageUrls ?? []).map((url) => url.trim()),
@@ -273,32 +275,15 @@ export class CatalogDataImportService {
     return null;
   }
 
-  private partNumbers(component: Component): string[] {
-    return component.manufacturerPartNumber?.trim() ? [component.manufacturerPartNumber.trim()] : [];
-  }
-
   private header(value: string) { return value.trim().toLocaleLowerCase().replace(/[\s_-]+/g, ''); }
   private key(value: string) { return value.trim().toLocaleLowerCase().replace(/[^a-z0-9а-я]/gi, ''); }
   private parsePrice(value: string): number | null {
-    let normalized = value.replace(/[^0-9,.]/g, '');
-    if (normalized.includes(',') && normalized.includes('.')) {
-      const decimalSeparator = normalized.lastIndexOf(',') > normalized.lastIndexOf('.') ? ',' : '.';
-      const thousandsSeparator = decimalSeparator === ',' ? '.' : ',';
-      normalized = normalized.split(thousandsSeparator).join('').replace(decimalSeparator, '.');
-    } else {
-      normalized = normalized.replace(',', '.');
-    }
-    const parsed = Number(normalized);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-  }
-  private cellText(value: ExcelJS.CellValue | undefined): string {
-    if (value == null) return '';
-    if (typeof value === 'object') {
-      if ('text' in value && typeof value.text === 'string') return value.text;
-      if ('result' in value && value.result != null) return String(value.result);
-      if ('richText' in value && Array.isArray(value.richText)) return value.richText.map((part) => part.text).join('');
-      return String(value);
-    }
-    return String(value);
+    let text = value.replace(/^(?:BYN|Br)\s*|\s*(?:BYN|Br|руб\.?)$/gi, '').trim();
+    // Accept grouped prices only when the groups contain exactly three digits.
+    if (/^\d{1,3}(?:\s\d{3})+(?:[.,]\d{1,2})?$/.test(text)) text = text.replace(/\s/g, '');
+    if (/^\d{1,3}(?:,\d{3})+\.\d{1,2}$/.test(text)) text = text.replace(/,/g, '');
+    if (/^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(text)) text = text.replace(/\./g, '');
+    const parsed = parseDecimal(text, true);
+    return parsed > 0 ? parsed : null;
   }
 }

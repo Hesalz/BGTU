@@ -1,6 +1,7 @@
-import { IsArray, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { TrimmedText } from '../validation';
+import { IsArray, IsIn, IsString, IsUUID, Matches, MaxLength, ValidateIf, ArrayNotEmpty, ArrayUnique } from 'class-validator';
 
-export class ReorderCategoriesDto { @IsArray() @IsUUID('all', { each: true }) ids: string[]; }
+export class ReorderCategoriesDto { @IsArray() @ArrayNotEmpty() @ArrayUnique() @IsUUID('all', { each: true }) ids: string[]; }
 
 export class UpdateUserRoleDto {
   @IsIn(['USER', 'ADMIN'])
@@ -8,20 +9,21 @@ export class UpdateUserRoleDto {
 }
 
 export class CreateCategoryDto {
-  @IsString() @MinLength(2) @MaxLength(40)
+  @TrimmedText(2, 40, 'Системный код')
+  @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/i, { message: 'Код категории может содержать латинские буквы, цифры и дефисы между словами.' })
   slug: string;
 
-  @IsString() @MinLength(2) @MaxLength(100)
+  @TrimmedText(2, 100, 'Название категории')
   name: string;
 
-  @IsOptional() @IsString() @MaxLength(500)
+  @ValidateIf((_, value) => value !== undefined) @IsString() @MaxLength(500)
   description?: string;
 }
 
 export class UpdateCategoryDto {
-  @IsOptional() @IsString() @MinLength(2) @MaxLength(100)
+  @ValidateIf((_, value) => value !== undefined) @TrimmedText(2, 100, 'Название категории')
   name?: string;
 
-  @IsOptional() @IsString() @MaxLength(500)
+  @ValidateIf((_, value) => value !== undefined) @IsString() @MaxLength(500)
   description?: string;
 }

@@ -1,0 +1,32 @@
+export type RequiredField = { key: string; label: string; kind: string; condition: string | null };
+export type Category = {
+  requiredSpecifications?: RequiredField[];
+  id: string;
+  slug: string;
+  name: string;
+  description?: string | null;
+  displayOrder?: number;
+  componentCount?: number;
+};
+export type ComponentItem = {
+  id: string;
+  category: string;
+  categoryId: string | null;
+  categoryEntity?: Category | null;
+  manufacturer: string;
+  model: string;
+  description: string | null;
+  price: number | null;
+  powerW: number | null;
+  specifications: string | null;
+  imageUrl: string | null;
+  imageUrls?: string | null;
+  imagePreviewUrl?: string | null;
+  imagePreviewUrls?: string | null;
+  priceOffers?: string | null;
+  manufacturerPartNumber?: string | null;
+  priceSource?: string | null;
+  priceUrl?: string | null;
+  priceUpdatedAt?: string | null;
+  imageSource?: string | null;
+};

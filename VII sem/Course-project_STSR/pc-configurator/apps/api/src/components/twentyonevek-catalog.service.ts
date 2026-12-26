@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { Component } from './entities/component.entity';
 import { ComponentOffersService } from './component-offers.service';
 
@@ -31,7 +31,7 @@ export class TwentyOneVekCatalogService {
     this.cancelRequested = false;
     // Products explicitly discontinued by Onliner must stay hidden and do not
     // need expensive fallback lookups on every import.
-    const components = (await this.components.find({ where: { isArchived: false }, relations: { offers: true } })).filter((component) => !component.offers.length);
+    const components = await this.components.find({ where: { price: IsNull() } });
     let updatedPrices = 0;
     let skipped = 0;
     let failed = 0;
@@ -58,8 +58,6 @@ export class TwentyOneVekCatalogService {
         }
 
         const url = this.url(product);
-        component.isArchived = false;
-        await this.components.save(component);
         await this.offers.replaceSource(component.id, this.source, [{ shop: this.source, price, url }]);
         updatedPrices += 1;
       } catch (error) {

@@ -1,3 +1,5 @@
+import { CategoryRequirement } from './entities/category-requirement.entity';
+import { fieldsForCategory } from './required-specifications';
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -23,11 +25,17 @@ export class CategoriesService implements OnModuleInit {
   async onModuleInit(): Promise<void> {
     const count = await this.repository.count();
     if (count === 0) await this.repository.save(DEFAULT_CATEGORIES.map((item) => this.repository.create(item)));
+    const definitions = this.repository.manager.getRepository(CategoryRequirement);
+    for (const category of await this.repository.find({ relations: { requiredSpecifications: true } })) {
+      const known = new Set(category.requiredSpecifications.map(field => field.key));
+      const missing = fieldsForCategory(category.slug).filter(field => !known.has(field.key));
+      if (missing.length) await definitions.insert(missing.map(field => ({ ...field, categoryId: category.id })));
+    }
   }
 
   async findAll(): Promise<Array<Category & { componentCount: number }>> {
     const rows = await this.repository.createQueryBuilder('category')
-      .leftJoin('category.components', 'component', 'component.is_archived = :archived', { archived: false })
+      .leftJoin('category.components', 'component')
       .select('category')
       .addSelect('COUNT(component.id)', 'component_count')
       .groupBy('category.id')
@@ -40,8 +48,10 @@ export class CategoriesService implements OnModuleInit {
       .orderBy('category.display_order', 'ASC')
       .addOrderBy('category.name', 'ASC')
       .getRawAndEntities();
+    const fields = await this.repository.manager.find(CategoryRequirement, { order: { label: 'ASC' } });
     return rows.entities.map((category, index) => ({
       ...category,
+      requiredSpecifications: fields.filter(f => f.categoryId === category.id),
       componentCount: Number(rows.raw[index]?.component_count ?? 0),
     }));
   }

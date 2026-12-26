@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Category } from './entities/category.entity';
@@ -93,7 +93,11 @@ export class OnlinerDirectImportService {
             const batch = products.slice(start, start + PRODUCT_BATCH_SIZE);
             const results = await Promise.all(batch.map(async (product) => {
               try { return await this.upsert(product, mapping.slug, category); }
-              catch (error) { this.logger.warn(`Onliner import: ${this.errorText(error)}`); return 'failed' as const; }
+              catch (error) {
+                if (error instanceof BadRequestException || error instanceof ConflictException) return 'skipped' as const;
+                this.logger.warn(`Onliner import: ${this.errorText(error)}`);
+                return 'failed' as const;
+              }
             }));
             for (const itemResult of results) {
               if (itemResult === 'inserted') inserted += 1;
@@ -120,34 +124,6 @@ export class OnlinerDirectImportService {
       } while (!this.cancelRequested && !serviceUnavailable && page <= lastPage);
     }
 
-    // Cleanup is optional housekeeping. It must never leave a fully processed
-    // import permanently marked as running if the cleanup query fails.
-    try {
-      // Old OpenDB records without a market price are exactly the obsolete
-      // entries this direct market import replaces. Manual and priced records
-      // remain untouched.
-      await this.components.createQueryBuilder().update(Component)
-        .set({ isArchived: true })
-        .where("source_name = :source AND NOT EXISTS (SELECT 1 FROM component_offers offer WHERE offer.component_id = components.id)", { source: 'BuildCores OpenDB' })
-        .execute();
-      // Hide records imported by the earlier, incorrect Onliner `case` endpoint
-      // (camera bags, covers and backpacks). PC enclosures use `/chassis/`.
-      await this.components.createQueryBuilder().update(Component)
-        .set({ isArchived: true })
-        .where("source_name = :source AND category_id IN (SELECT id FROM component_categories WHERE slug = 'case') AND EXISTS (SELECT 1 FROM component_offers offer WHERE offer.component_id = components.id AND offer.source_name = :source AND offer.url LIKE :photoCase)", { source: SOURCE_NAME, photoCase: '%/case/%' })
-        .execute();
-      await this.components.createQueryBuilder().update(Component)
-        .set({ isArchived: true })
-        .where("source_name = :source AND category_id IN (SELECT id FROM component_categories WHERE slug = 'cooling') AND (description LIKE :paste OR description LIKE :pad OR description LIKE :interface)", {
-          source: SOURCE_NAME,
-          paste: '%термопаст%',
-          pad: '%термопроклад%',
-          interface: '%термоинтерф%',
-        })
-        .execute();
-    } catch (error) {
-      this.logger.warn(`Onliner import: финальная очистка пропущена: ${this.errorText(error)}`);
-    }
     this.progress = { running: false, processed, total: processed, inserted, updated, skipped, failed };
     return { source: SOURCE_NAME, inserted, updated, skipped, failed, imported: processed, cancelled: this.cancelRequested, stoppedForRateLimit: serviceUnavailable };
   }
@@ -161,6 +137,7 @@ export class OnlinerDirectImportService {
     const model = (product.name ?? product.full_name)?.trim();
     const price = this.price(product);
     if (!externalId || !manufacturer || !model || price == null || product.status !== 'active') return 'skipped';
+    if (slug === 'case' && product.html_url?.includes('/case/')) return 'skipped';
     if (slug === 'cooling' && !this.isCoolingProduct(product)) return 'skipped';
     const existing = await this.components.findOne({ where: { sourceName: SOURCE_NAME, externalId }, relations: { images: true } });
     const image = product.images?.header ?? null;
@@ -195,13 +172,7 @@ export class OnlinerDirectImportService {
     const previews = fullImages.map((full, index) => previewByImage.get(full) ?? existingPreviews[index] ?? full);
     const onlinerSpecifications = this.onlinerSpecifications(slug, product, detailProperties);
     const pageSpecifications = this.pageSpecifications(slug, detailProperties);
-    const existingSpecifications = existing ? await this.componentSpecifications.object(existing.id) : {};
-    this.removeStructuredOnlinerFacts(existingSpecifications, Object.keys(detailProperties).length > 0);
-    // Fields explicitly stated in the current Onliner listing are more
-    // reliable than a stale value from an earlier catalogue match (notably
-    // RAM-kit capacity), while fields absent from Onliner are preserved.
-    const specifications = { ...existingSpecifications, ...onlinerSpecifications, ...pageSpecifications };
-    const saved = await this.components.save(this.components.create({
+    const saved = await this.componentSpecifications.saveComponent({
       ...(existing ? { id: existing.id } : {}),
       categoryId: category.id,
       categoryEntity: category,
@@ -212,10 +183,11 @@ export class OnlinerDirectImportService {
       sourceName: SOURCE_NAME,
       externalId,
       manufacturerPartNumber: knownPartNumber,
-      isArchived: false,
-    }));
-    await this.componentSpecifications.replace(saved.id, specifications, SOURCE_NAME);
-    await this.componentOffers.replace(saved.id, [{ shop: SOURCE_NAME, price, url: product.html_url ?? null, sourceName: SOURCE_NAME }]);
+    }, previous => {
+      this.removeStructuredOnlinerFacts(previous, Object.keys(detailProperties).length > 0);
+      return { ...previous, ...onlinerSpecifications, ...pageSpecifications };
+    }, SOURCE_NAME, 'import');
+    await this.componentOffers.replaceSource(saved.id, SOURCE_NAME, [{ shop: SOURCE_NAME, price, url: product.html_url ?? null }]);
     await this.componentImages.replace(saved.id, fullImages.map((url, index) => ({ url, previewUrl: previews[index] ?? url })));
     return existing ? 'updated' : 'inserted';
   }
@@ -233,11 +205,6 @@ export class OnlinerDirectImportService {
     const raw = product.prices?.price_min?.amount;
     const value = typeof raw === 'number' ? raw : Number(String(raw ?? '').replace(',', '.'));
     return Number.isFinite(value) && value > 0 ? value : null;
-  }
-
-  private numeric(value: unknown): number | null {
-    const parsed = Number(String(value ?? '').replace(',', '.').match(/\d+(?:\.\d+)?/)?.[0]);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   }
 
   private isOnlinerProductCode(value: string | null | undefined): boolean {

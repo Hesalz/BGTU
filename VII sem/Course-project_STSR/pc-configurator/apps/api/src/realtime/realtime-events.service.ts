@@ -24,6 +24,7 @@ export class RealtimeEventsService {
   }
 
   publish(resource: RealtimeResource, ownerId?: string): void {
-    this.changes.next({ type: 'change', data: { resource, ownerId, at: new Date().toISOString() } });
+    const data: RealtimeChange = { resource, ownerId, at: new Date().toISOString() };
+    this.changes.next({ type: 'change', data });
   }
 }

@@ -1,32 +1,26 @@
-import { Type } from 'class-transformer';
-import { IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { Gallery, HttpUrl, parseDecimal, Price, TrimmedText } from '../../validation';
 
 export class CreateComponentDto {
   @IsUUID()
   categoryId: string;
 
-  @IsString()
-  @MinLength(1)
-  @MaxLength(120)
+  @TrimmedText(1, 120, 'Производитель')
   manufacturer: string;
 
-  @IsString()
-  @MinLength(1)
-  @MaxLength(180)
+  @TrimmedText(1, 180, 'Модель')
   model: string;
 
   @IsOptional()
   @IsString()
   description?: string | null;
 
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
+  @IsOptional() @Price()
   price?: number | null;
 
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => value == null ? value : parseDecimal(value))
   @IsNumber()
   @Min(0)
   powerW?: number | null;
@@ -36,21 +30,19 @@ export class CreateComponentDto {
   specifications?: string | null;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(1000)
+  @HttpUrl()
   imageUrl?: string | null;
 
   @IsOptional()
-  @IsString()
+  @Gallery()
   imageUrls?: string | null;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(1000)
+  @HttpUrl()
   imagePreviewUrl?: string | null;
 
   @IsOptional()
-  @IsString()
+  @Gallery()
   imagePreviewUrls?: string | null;
 
   @IsOptional()
@@ -78,8 +70,7 @@ export class CreateComponentDto {
   priceSource?: string | null;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(1000)
+  @HttpUrl()
   priceUrl?: string | null;
 
   @IsOptional()

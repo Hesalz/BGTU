@@ -1,3 +1,4 @@
+import { parseSpecificationValue } from './specification-values';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -16,19 +17,18 @@ export class ReplacementRecommendationService {
     const uniqueIds = [...new Set(componentIds)];
     const selected = await this.components.find({
       where: { id: In(uniqueIds) },
-      relations: { categoryEntity: true, specificationEntries: true, offers: true },
+      relations: { categoryEntity: true, specificationEntries: true },
       relationLoadStrategy: 'query',
     });
     const target = selected.find((item) => item.id === targetComponentId);
     if (!target) throw new BadRequestException('Компонент для замены отсутствует в текущей сборке.');
     if (!target.categoryId) throw new BadRequestException('У заменяемого компонента не указана категория.');
 
-    const targetPrice = this.price(target);
+    const targetPrice = target.price;
     if (!targetPrice) return { targetComponentId, candidates: [], message: 'У заменяемого компонента не указана цена, поэтому нельзя подобрать близкий по цене вариант.' };
 
     const lowerPrice = targetPrice * 0.85;
     const upperPrice = targetPrice * 1.15;
-    const lowestOfferPrice = '(SELECT MIN(offer.price) FROM component_offers offer WHERE offer.component_id = candidate.id)';
     const cpu = selected.find((item) => item.categoryEntity?.slug === 'cpu');
     const board = selected.find((item) => item.categoryEntity?.slug === 'motherboard');
     // Socket is a hard requirement. Apply it in SQL before limiting the pool,
@@ -40,16 +40,15 @@ export class ReplacementRecommendationService {
       const query = this.components.createQueryBuilder('candidate')
         .select('candidate.id', 'id')
         .where('candidate.category_id = :categoryId', { categoryId: target.categoryId })
-        .andWhere('candidate.is_archived = :archived', { archived: false })
-        .andWhere(`${lowestOfferPrice} IS NOT NULL`)
+        .andWhere(`candidate.price IS NOT NULL`)
         .take(300);
       if (requiredSocket) {
         query.andWhere(`EXISTS (SELECT 1 FROM component_specifications socket_spec WHERE socket_spec.component_id = candidate.id AND socket_spec.[key] IN (:...socketKeys) AND (CASE WHEN ISJSON(socket_spec.value_json) = 1 THEN JSON_VALUE(socket_spec.value_json, '$') ELSE socket_spec.value_json END) LIKE :socketValue)`, {
           socketKeys: ['socket', 'Сокет', 'Сокет процессора'], socketValue: `%${requiredSocket}%`,
         });
       }
-      if (limitToPriceRange) query.andWhere(`${lowestOfferPrice} BETWEEN :lowerPrice AND :upperPrice`, { lowerPrice, upperPrice });
-      else query.orderBy(`ABS(${lowestOfferPrice} - :targetPrice)`, 'ASC').setParameter('targetPrice', targetPrice);
+      if (limitToPriceRange) query.andWhere(`candidate.price BETWEEN :lowerPrice AND :upperPrice`, { lowerPrice, upperPrice });
+      else query.orderBy(`ABS(candidate.price - :targetPrice)`, 'ASC').setParameter('targetPrice', targetPrice);
       return query.getRawMany<{ id: string }>();
     };
 
@@ -71,18 +70,22 @@ export class ReplacementRecommendationService {
         where: { id: In(candidateIds) },
         // Only the fields used by compatibility and ranking are needed here.
         // Images and seller details are loaded for the final five below.
-        relations: { categoryEntity: true, specificationEntries: true, offers: true },
+        relations: { categoryEntity: true, specificationEntries: true },
         relationLoadStrategy: 'query',
       });
       return candidates
         .map((candidate) => {
-        const price = this.price(candidate);
+        const price = candidate.price;
         if (price == null) return null;
         const simulated = this.compatibility.checkLoaded(
           replacementIds.map((id) => id === '__replacement__' ? candidate.id : id),
           [...selectedWithoutTarget, candidate],
         );
-        const resolvesRule = !rule || !simulated.findings.some((finding) => finding.level === 'error' && this.sameRule(finding.rule, rule));
+        // A grouped message may still apply to another model after this one is replaced.
+        const simulatedRule = rule?.endsWith(`-${target.id}`)
+          ? rule.slice(0, -target.id.length) + candidate.id : rule;
+        const resolvesRule = !simulatedRule || !simulated.findings.some(finding =>
+          finding.level === 'error' && finding.rule === simulatedRule);
         const introducesNewError = simulated.findings.some((finding) => finding.level === 'error'
           && !baselineErrors.some((baseline) => this.sameRule(finding.rule, baseline.rule)));
         return resolvesRule && !introducesNewError ? { item: candidate, price, quality: this.quality(candidate) } : null;
@@ -125,29 +128,22 @@ export class ReplacementRecommendationService {
 
   private sameRule(actual: string, requested: string) {
     if (actual === requested) return true;
-    return ['ram-form-factor-', 'storage-pcie-'].some((prefix) => actual.startsWith(prefix) && requested.startsWith(prefix));
-  }
-  private price(item: Component): number | null {
-    const values = (item.offers ?? []).map((offer) => Number(offer.price)).filter((value) => Number.isFinite(value) && value > 0);
-    return values.length ? Math.min(...values) : null;
+    return ['ram-form-factor-', 'storage-pcie-', 'storage-interface-'].some((prefix) => actual.startsWith(prefix) && requested.startsWith(prefix));
   }
   private specification(item: Component | undefined, ...keys: string[]) {
     if (!item) return undefined;
     const requested = keys.map((key) => this.key(key));
     for (const entry of item.specificationEntries ?? []) {
       if (!requested.includes(this.key(entry.key))) continue;
-      try {
-        const value: unknown = JSON.parse(entry.valueJson);
-        if (typeof value === 'string' || typeof value === 'number') return String(value);
-      } catch { return entry.valueJson; }
+      const value = parseSpecificationValue(entry.valueJson);
+      if (typeof value === 'string' || typeof value === 'number') return String(value);
     }
     return undefined;
   }
   private quality(item: Component) {
     const specs: Record<string, string> = {};
     item.specificationEntries?.forEach((entry) => {
-      let raw: unknown = entry.valueJson;
-      try { raw = JSON.parse(entry.valueJson); } catch { /* Legacy plain value. */ }
+      const raw = parseSpecificationValue(entry.valueJson);
       if (typeof raw === 'string' || typeof raw === 'number') specs[this.key(entry.key)] = String(raw);
     });
     const value = (...keys: string[]) => keys.map((key) => specs[this.key(key)]).find(Boolean);

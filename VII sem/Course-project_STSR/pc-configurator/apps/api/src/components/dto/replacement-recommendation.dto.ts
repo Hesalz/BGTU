@@ -1,19 +1,12 @@
-import { ArrayMaxSize, IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsOptional, Matches } from 'class-validator';
+import { CheckCompatibilityDto, componentIdPattern } from './check-compatibility.dto';
 
-export class ReplacementRecommendationDto {
-  @IsArray()
-  @ArrayMaxSize(32)
-  @IsString({ each: true })
-  @IsNotEmpty({ each: true })
-  componentIds: string[];
-
-  @IsString()
-  @IsNotEmpty()
+export class ReplacementRecommendationDto extends CheckCompatibilityDto {
+  @Matches(componentIdPattern, { message: 'Некорректный идентификатор комплектующей.' })
   targetComponentId: string;
 
   /** Compatibility rule which the replacement must resolve. */
   @IsOptional()
-  @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/)
   rule?: string;
 }

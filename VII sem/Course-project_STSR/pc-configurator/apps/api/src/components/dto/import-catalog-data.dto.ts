@@ -1,28 +1,24 @@
+import { HttpUrl, Price, TrimmedText } from '../../validation';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsNumber, IsOptional, IsString, MaxLength, Min,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsOptional, IsString, MaxLength,
   ValidateNested,
 } from 'class-validator';
 
 export class CatalogPriceOfferDto {
-  @IsString()
-  @MaxLength(180)
+  @TrimmedText(1, 160, 'Магазин')
   shop: string;
 
-  @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0.01)
+  @Price(true)
   price: number;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(1000)
+  @HttpUrl()
   url?: string;
 }
 
 export class CatalogDataRowDto {
-  @IsString()
-  @MaxLength(180)
+  @TrimmedText(1, 180, 'Артикул')
   partNumber: string;
 
   @IsOptional()
@@ -31,25 +27,21 @@ export class CatalogDataRowDto {
   manufacturer?: string;
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
+  @Price(true)
   price?: number;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(1000)
+  @HttpUrl()
   productUrl?: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(1000)
+  @HttpUrl()
   imageUrl?: string;
 
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(12)
-  @IsString({ each: true })
+  @HttpUrl(true)
   imageUrls?: string[];
 
   @IsOptional()
@@ -61,11 +53,11 @@ export class CatalogDataRowDto {
 }
 
 export class ImportCatalogDataDto {
-  @IsString()
-  @MaxLength(120)
+  @TrimmedText(1, 120, 'Источник')
   source: string;
 
   @IsArray()
+  @ArrayMinSize(1)
   @ArrayMaxSize(1000)
   @ValidateNested({ each: true })
   @Type(() => CatalogDataRowDto)

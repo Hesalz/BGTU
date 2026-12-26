@@ -1,3 +1,4 @@
+import { CategoryRequirement } from './category-requirement.entity';
 import { Column, CreateDateColumn, Entity, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import { Component } from './component.entity';
 
@@ -17,6 +18,9 @@ export class Category {
 
   @Column({ name: 'display_order', type: 'int', default: 0 })
   displayOrder: number;
+
+  @OneToMany(() => CategoryRequirement, requirement => requirement.category)
+  requiredSpecifications: CategoryRequirement[];
 
   @OneToMany(() => Component, (component) => component.categoryEntity)
   components: Component[];

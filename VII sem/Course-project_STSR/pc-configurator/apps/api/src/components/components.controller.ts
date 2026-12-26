@@ -1,3 +1,5 @@
+import { QuantityLimitsService } from './quantity-limits.service';
+import { QuantityLimitsDto } from './dto/quantity-limits.dto';
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, HttpCode, HttpStatus, UseGuards, UploadedFile, UseInterceptors, BadRequestException, ConflictException } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ComponentsService } from './components.service';
@@ -28,11 +30,16 @@ export class ComponentsController {
   private specificationsEnrichmentCancelRequested = false;
   private specificationsEnrichmentStage: 'onliner-part-numbers' | 'opendb' | 'icecat-specifications' = 'onliner-part-numbers';
 
-  constructor(private readonly componentsService: ComponentsService, private readonly compatibilityService: CompatibilityService, private readonly replacementRecommendationService: ReplacementRecommendationService, private readonly catalogDataImport: CatalogDataImportService, private readonly onlinerDirectImport: OnlinerDirectImportService, private readonly icecatImages: IcecatImagesService, private readonly onlinerPartNumbers: OnlinerPartNumbersService, private readonly openDb: OpenDbImportService, private readonly icecatSpecifications: IcecatSpecificationsService, private readonly events: RealtimeEventsService) {}
+  constructor(private readonly quantities: QuantityLimitsService, private readonly componentsService: ComponentsService, private readonly compatibilityService: CompatibilityService, private readonly replacementRecommendationService: ReplacementRecommendationService, private readonly catalogDataImport: CatalogDataImportService, private readonly onlinerDirectImport: OnlinerDirectImportService, private readonly icecatImages: IcecatImagesService, private readonly onlinerPartNumbers: OnlinerPartNumbersService, private readonly openDb: OpenDbImportService, private readonly icecatSpecifications: IcecatSpecificationsService, private readonly events: RealtimeEventsService) {}
 
   @Get()
   findAll(@Query() filters: QueryComponentsDto) {
     return this.componentsService.findAll(filters);
+  }
+
+  @Post('quantity-limits')
+  quantityLimits(@Body() dto: QuantityLimitsDto) {
+    return this.quantities.limits(dto.componentIds, dto.candidateIds);
   }
 
   @Post('compatibility')

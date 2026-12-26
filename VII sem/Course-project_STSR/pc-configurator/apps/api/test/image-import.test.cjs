@@ -8,7 +8,7 @@ const { mergeImageUrls } = require('../dist/components/component-images');
 
 const photo = (name) => `https://content.onliner.by/catalog/device/${name}.jpg`;
 const component = (extra = {}) => ({
-  id: 'test', manufacturer: 'Brand', model: 'Model', isArchived: false,
+  id: 'test', manufacturer: 'Brand', model: 'Model',
   manufacturerPartNumber: null, specifications: null, priceUrl: null,
   imageUrl: null, imageUrls: null, imagePreviewUrl: null, imagePreviewUrls: null, imageSource: null, images: [],
   ...extra,
@@ -17,7 +17,7 @@ function service(items) {
   const changes = [];
   const galleries = [];
   const repo = {
-    find: async (options) => { assert.deepEqual(options.where, { isArchived: false }); return items.filter((item) => !item.isArchived); },
+    find: async (options) => { assert.deepEqual(options.relations, { images: true }); return items; },
     update: async (id, fields) => { changes.push({ id, fields }); Object.assign(items.find((item) => item.id === id), fields); },
   };
   const imageService = { replace: async (id, pictures) => { galleries.push({ id, pictures }); } };
@@ -31,7 +31,7 @@ function mockXml(t, xml) {
 
 test('Icecat ignores cards that already have a photo, including an Onliner card without MPN', async () => {
   const item = component({ images: [{ position: 0, url: photo('front'), previewUrl: photo('front') }], priceUrl: 'https://catalog.onliner.by/chassis/brand/model' });
-  const { svc, changes } = service([item, component({ id: 'archived', isArchived: true })]);
+  const { svc, changes } = service([item]);
   const result = await svc.enrichImages();
   assert.equal(result.total, 0);
   assert.equal(result.processed, 0);
@@ -127,10 +127,10 @@ test('Onliner catalogue import stores its complete gallery instead of one header
     ],
   });
   let saved;
-  const repo = { findOne: async () => existing, create: (data) => data, save: async (data) => { saved = data; return data; } };
+  const repo = { findOne: async () => existing };
   const images = { details: async () => ({ pictures: [{ full: photo('front'), preview: photo('small-front') }, { full: photo('side'), preview: photo('small-side') }], manufacturerPartNumber: 'MODEL-MPN-001', properties: {} }) };
-  const specifications = { object: async () => ({}), replace: async () => {} };
-  const offers = { replace: async () => {} };
+  const specifications = { saveComponent: async data => { saved = data; return data; } };
+  const offers = { replaceSource: async () => {} };
   let gallery;
   const imageStore = { replace: async (_id, pictures) => { gallery = pictures; } };
   const svc = new OnlinerDirectImportService(repo, {}, images, specifications, offers, imageStore);

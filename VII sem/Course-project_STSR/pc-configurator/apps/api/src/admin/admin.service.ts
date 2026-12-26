@@ -1,7 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { CategoryRequirement } from '../components/entities/category-requirement.entity';
+import { fieldsForCategory } from '../components/required-specifications';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { User, UserRole } from '../auth/user.entity';
+import { summarizeConfiguration } from '../configurations/configuration-summary';
 import { Configuration } from '../configurations/configuration.entity';
 import { Component } from '../components/entities/component.entity';
 import { Category } from '../components/entities/category.entity';
@@ -46,15 +49,28 @@ export class AdminService {
     const users = await this.users.find({ where: { id: In([...new Set(rows.map((row) => row.ownerId))]) } });
     const userById = new Map(users.map((user) => [user.id, user]));
     return rows.map((row) => {
-      const selected = [...(row.items ?? [])]
-        .sort((left, right) => left.position - right.position)
-        .flatMap((item) => item.component ? Array.from({ length: item.quantity }, () => item.component) : []);
+      const summary = summarizeConfiguration(row);
       const owner = userById.get(row.ownerId);
-      return { id: row.id, name: row.name, ownerId: row.ownerId, ownerEmail: owner?.email ?? 'Удалённый пользователь', ownerName: owner?.displayName ?? null, componentCount: selected.length, components: selected, totalPrice: selected.reduce((sum, item) => sum + this.lowestPrice(item), 0), totalPowerW: selected.reduce((sum, item) => sum + this.wattage(item), 0), createdAt: row.createdAt, updatedAt: row.updatedAt };
+      return {
+        id: row.id,
+        name: row.name,
+        ownerId: row.ownerId,
+        ownerEmail: owner?.email ?? 'Удалённый пользователь',
+        ownerName: owner?.displayName ?? null,
+        componentCount: summary.components.length,
+        ...summary,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      };
     });
   }
 
-  categoriesList() { return this.categories.find({ order: { displayOrder: 'ASC', name: 'ASC' } }); }
+  categoriesList() {
+    return this.categories.find({
+      relations: { requiredSpecifications: true },
+      order: { displayOrder: 'ASC', name: 'ASC', requiredSpecifications: { label: 'ASC' } },
+    });
+  }
 
   async reorderCategories(ids: string[]) {
     const categories = await this.categories.find({ where: { id: In(ids) } });
@@ -66,9 +82,15 @@ export class AdminService {
   }
 
   async createCategory(dto: CreateCategoryDto) {
-    const slug = dto.slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-    if (!slug) throw new BadRequestException('Укажите корректный системный идентификатор');
-    const result = await this.categories.save(this.categories.create({ slug, name: dto.name.trim(), description: dto.description?.trim() || null }));
+    const slug = dto.slug.toLowerCase();
+    if (await this.categories.existsBy([{ slug }, { name: dto.name }])) {
+      throw new ConflictException('Категория с таким названием или системным кодом уже существует.');
+    }
+    const result = await this.categories.manager.transaction(async manager => {
+      const category = await manager.save(Category, { slug, name: dto.name.trim(), description: dto.description?.trim() || null });
+      await manager.insert(CategoryRequirement, fieldsForCategory(slug).map(field => ({ ...field, categoryId: category.id })));
+      return category;
+    });
     this.events.publish('categories');
     return result;
   }
@@ -76,7 +98,11 @@ export class AdminService {
   async updateCategory(id: string, dto: UpdateCategoryDto) {
     const category = await this.categories.findOne({ where: { id } });
     if (!category) throw new NotFoundException('Категория не найдена');
-    if (dto.name !== undefined) category.name = dto.name.trim();
+    if (dto.name !== undefined) {
+      const match = await this.categories.findOneBy({ name: dto.name });
+      if (match && match.id !== category.id) throw new ConflictException('Категория с таким названием уже существует.');
+      category.name = dto.name;
+    }
     if (dto.description !== undefined) category.description = dto.description.trim() || null;
     const result = await this.categories.save(category);
     this.events.publish('categories');
@@ -89,17 +115,5 @@ export class AdminService {
     if (await this.components.count({ where: { categoryId: id } })) throw new BadRequestException('Нельзя удалить категорию, пока в ней есть комплектующие');
     await this.categories.remove(category);
     this.events.publish('categories');
-  }
-
-  private lowestPrice(component: Component) {
-    const prices = (component.offers ?? []).map((offer) => Number(offer.price)).filter((price) => Number.isFinite(price));
-    return prices.length ? Math.min(...prices) : 0;
-  }
-
-  private wattage(component: Component) {
-    const entry = component.specificationEntries?.find((item) => item.key === 'wattage');
-    const value = entry ? JSON.parse(entry.valueJson) : null;
-    const number = Number(String(value ?? '').replace(',', '.').match(/\d+(?:\.\d+)?/)?.[0]);
-    return Number.isFinite(number) ? number : 0;
   }
 }

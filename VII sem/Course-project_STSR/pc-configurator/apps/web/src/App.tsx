@@ -1,21 +1,17 @@
+import { NumericInput, PageInput } from "./NumericInput";
+import { componentImageUrls, decimal, invalidPriceRange, validHttpUrl } from "./validation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, MouseEvent } from "react";
+import { AdditionalSpecifications, extraRows, extraValues, type ExtraRow } from "./AdditionalSpecifications";
 import {
   Activity,
   ArrowRight,
-  Box,
-  CircuitBoard,
   Cpu,
-  Fan,
-  HardDrive,
-  MemoryStick,
   Plus,
   ShieldCheck,
   Search,
   SlidersHorizontal,
-  Zap,
   X,
-  Pencil,
   Trash2,
   LogIn,
   LogOut,
@@ -27,42 +23,23 @@ import {
   Info,
   ChevronLeft,
   ChevronRight,
-  Image as ImageIcon,
   Camera,
   Settings,
 } from "lucide-react";
+import { CatalogCard } from "./catalog/CatalogCard";
+import { categoryIcons } from "./catalog/icons";
+import { categorySpecificationFilters, characteristicFilters, characteristicValues } from "./catalog/filters";
+import { getComponentImages, getPriceOffers } from "./catalog/media";
+import {
+  activeRequirements,
+  getSpecificationEntries,
+  groupSpecifications,
+  readSpecifications,
+  specificationLabels,
+} from "./catalog/specifications";
+import type { Category, ComponentItem } from "./catalog/types";
 
 type HealthResponse = { status: string; service: string; timestamp: string };
-type Category = {
-  id: string;
-  slug: string;
-  name: string;
-  description?: string | null;
-  displayOrder?: number;
-  componentCount?: number;
-};
-type ComponentItem = {
-  id: string;
-  category: string;
-  categoryId: string | null;
-  categoryEntity?: Category | null;
-  manufacturer: string;
-  model: string;
-  description: string | null;
-  price: number | null;
-  powerW: number | null;
-  specifications: string | null;
-  imageUrl: string | null;
-  imageUrls?: string | null;
-  imagePreviewUrl?: string | null;
-  imagePreviewUrls?: string | null;
-  priceOffers?: string | null;
-  manufacturerPartNumber?: string | null;
-  priceSource?: string | null;
-  priceUrl?: string | null;
-  priceUpdatedAt?: string | null;
-  imageSource?: string | null;
-};
 type AuthUser = {
   id: string;
   email: string;
@@ -88,26 +65,30 @@ type SavedConfiguration = {
   compatibilityStatus?: CompatibilityResult["status"];
   compatibilityErrorCount?: number;
 };
-type SpecEntry = { label: string; value: string };
 type ComponentForm = {
   categoryId: string;
   manufacturer: string;
   model: string;
   description: string;
   price: string;
-  powerW: string;
-  specifications: string;
+  requiredValues: Record<string, string>;
+  extras: ExtraRow[];
   imageUrl: string;
   imageUrls: string;
 };
 type CompatibilityFinding = {
   level: "error" | "warning" | "info";
   rule: string;
+  rules: string[];
+  count: number;
   message: string;
 };
 type CompatibilityResult = {
-  status: "compatible" | "incompatible" | "needs-data";
+  status: "compatible" | "incompatible";
   findings: CompatibilityFinding[];
+  driveLimits: Record<string, { connector: string; max: number }>;
+  ramLimits: Record<string, number>;
+  ramCapacityLimits: Record<string, number>;
 };
 type ReplacementSuggestion = {
   targetComponentId: string;
@@ -137,14 +118,6 @@ type AdminConfiguration = {
   createdAt: string;
   updatedAt: string;
 };
-type CharacteristicFilter = {
-  label: string;
-  unit: string;
-  labels: RegExp;
-  fromPower?: boolean;
-};
-type SpecificationFilter = { key: string; label: string; placeholder: string };
-
 const enrichmentStageLabels: Record<string, string> = {
   icecat: 'Изображения Icecat / Onliner',
   'onliner-part-numbers': 'Артикулы товаров Onliner',
@@ -163,603 +136,29 @@ function formatRemainingTime(seconds: number | undefined): string | null {
   return `≈ ${hours} ч ${minutes % 60} мин`;
 }
 
-const characteristicFilters: Record<string, CharacteristicFilter> = {
-  cpu: { label: "Частота от", unit: "ГГц", labels: /базов.*частот/i },
-  // OpenDB stores GPU VRAM under `memory`, which is rendered as «Объём памяти».
-  gpu: {
-    label: "Видеопамять от",
-    unit: "ГБ",
-    labels: /^(память видеокарты|объём памяти)$/i,
-  },
-  motherboard: {
-    label: "Слотов памяти от",
-    unit: "шт.",
-    labels: /слот.*памят/i,
-  },
-  ram: {
-    label: "Объём памяти от",
-    unit: "ГБ",
-    labels: /объём|ёмкост|capacity/i,
-  },
-  storage: { label: "Ёмкость от", unit: "ГБ", labels: /ёмкост|capacity/i },
-  cooling: { label: "Высота до", unit: "мм", labels: /^высота$/i },
-  psu: {
-    label: "Мощность от",
-    unit: "Вт",
-    labels: /мощност|wattage/i,
-    fromPower: true,
-  },
-  case: {
-    label: "Место для GPU от",
-    unit: "мм",
-    labels: /максимальн.*длин.*видеокарт/i,
-  },
-};
-
-const categorySpecificationFilters: Record<string, SpecificationFilter[]> = {
-  cpu: [
-    { key: "socket", label: "Сокет", placeholder: "AM5, AM4, LGA1700" },
-    { key: "memory_type", label: "Тип памяти", placeholder: "DDR5" },
-  ],
-  motherboard: [
-    { key: "socket", label: "Сокет", placeholder: "AM5, LGA1851" },
-    { key: "memory_type", label: "Тип памяти", placeholder: "DDR5" },
-    { key: "form_factor", label: "Форм-фактор", placeholder: "ATX, Micro-ATX" },
-  ],
-  gpu: [
-    { key: "memory_type", label: "Тип памяти", placeholder: "GDDR6" },
-    { key: "interface", label: "Интерфейс", placeholder: "PCI Express 4.0" },
-    { key: "power_connectors", label: "Питание", placeholder: "8 pin, 12VHPWR" },
-  ],
-  ram: [
-    { key: "memory_type", label: "Тип памяти", placeholder: "DDR5, DDR4" },
-    { key: "form_factor", label: "Форм-фактор", placeholder: "DIMM, SO-DIMM" },
-  ],
-  storage: [
-    { key: "storage_type", label: "Тип накопителя", placeholder: "SSD, HDD" },
-    { key: "form_factor", label: "Форм-фактор", placeholder: "M.2, 2.5\"" },
-    { key: "interface", label: "Интерфейс", placeholder: "PCI Express, SATA" },
-  ],
-  cooling: [
-    { key: "supported_sockets", label: "Сокет", placeholder: "AM5, LGA1700" },
-    { key: "cooling_method", label: "Тип охлаждения", placeholder: "воздушное, жидкостное" },
-  ],
-  psu: [
-    { key: "form_factor", label: "Форм-фактор", placeholder: "ATX, SFX" },
-    { key: "modular", label: "Модульный", placeholder: "да" },
-  ],
-  case: [
-    { key: "form_factor", label: "Тип корпуса", placeholder: "Mid Tower" },
-    { key: "supported_motherboard_form_factors", label: "Платы", placeholder: "ATX, Micro-ATX" },
-    { key: "supported_power_supply_form_factors", label: "БП", placeholder: "ATX, SFX" },
-  ],
-};
-
-const specificationLabels: Record<string, string> = {
-  socket: "Сокет",
-  supported_sockets: "Поддерживаемые сокеты",
-  cores: "Ядра",
-  total: "Количество ядер",
-  threads: "Потоки",
-  chipset: "Чипсет",
-  chipset_manufacturer: "Производитель чипсета",
-  form_factor: "Форм-фактор",
-  case_type: "Тип корпуса",
-  supported_motherboard_form_factors: "Поддерживаемые форм-факторы плат",
-  memory_type: "Тип памяти",
-  memory: "Объём памяти",
-  capacity: "Ёмкость",
-  speed: "Скорость памяти",
-  memory_speed: "Скорость памяти",
-  memory_slots: "Слоты памяти",
-  max_memory: "Максимальный объём памяти",
-  tdp: "Тепловыделение (TDP)",
-  wattage: "Мощность",
-  efficiency: "Сертификат эффективности",
-  modular: "Модульные кабели",
-  storage_type: "Тип накопителя",
-  interface: "Интерфейс",
-  sequential_read: "Последовательное чтение",
-  sequential_write: "Последовательная запись",
-  max_video_card_length: "Максимальная длина видеокарты",
-  max_cpu_cooler_height: "Максимальная высота кулера",
-  internal_3_5_bays: "Отсеки 3,5 дюйма",
-  internal_2_5_bays: "Отсеки 2,5 дюйма",
-  expansion_slots: "Слоты расширения",
-  side_panel: "Боковая панель",
-  has_transparent_side_panel: "Прозрачная боковая панель",
-  front_panel_usb: "Разъёмы на передней панели",
-  dimensions: "Размеры",
-  volume: "Объём корпуса",
-  color: "Цвет",
-  lighting: "Подсветка",
-  backlight: "Подсветка",
-  fan_size: "Размер вентилятора",
-  included_fans: "Вентиляторы в комплекте",
-  dust_filters: "Пылевые фильтры",
-  noise_level: "Уровень шума",
-  length: "Длина",
-  height: "Высота",
-  width: "Ширина",
-  base_clock: "Базовая частота",
-  boost_clock: "Максимальная частота",
-  frequency: "Частота",
-  cache: "Кэш",
-  lithography: "Техпроцесс",
-  codename: "Кодовое имя",
-  microarchitecture: "Микроархитектура",
-  package_contents: "Комплектация",
-  gpu_base_clock: "Базовая частота GPU",
-  gpu_boost_clock: "Максимальная частота GPU",
-  gpu_clock: "Частота GPU",
-  shader_cores: "Потоковые процессоры",
-  ray_tracing_cores: "Ядра трассировки лучей",
-  ray_tracing: "Трассировка лучей",
-  memory_bus_width: "Разрядность шины памяти",
-  occupies_slots: "Занимает слотов",
-  power_connectors: "Разъёмы питания",
-  display_outputs: "Видеовыходы",
-  module_count: "Количество модулей",
-  module_capacity: "Объём одного модуля",
-  pcie_slots: "Слоты PCIe",
-  m_2_slots: "Слоты M.2",
-  wifi: "Wi‑Fi",
-  bluetooth: "Bluetooth",
-  power_phases: "Фазы питания",
-  voltage: "Напряжение",
-  controller: "Контроллер",
-  flash_memory: "Тип флеш-памяти",
-  random_read_iops: "Случайное чтение (IOPS)",
-  random_write_iops: "Случайная запись (IOPS)",
-  ps5_compatible: "Совместимость с PS5",
-  fan_count: "Количество вентиляторов",
-  series: "Серия",
-  variant: "Вариант",
-  releaseyear: "Год выпуска",
-  release_year: "Год выпуска",
-  part_numbers: "Артикулы",
-  cas_latency: "CAS Latency",
-  timings: "Тайминги",
-  ecc: "Поддержка ECC",
-  registered: "Тип модулей",
-  heat_spreader: "Радиатор охлаждения",
-  rgb: "RGB-подсветка",
-  profile_support: "Поддерживаемые профили разгона",
-  ram_type: "Тип памяти",
-  supported_power_supply_form_factors:
-    "Поддерживаемые форм-факторы блока питания",
-  power_supply: "Блок питания",
-};
-const hiddenSpecificationKeys = new Set([
-  "opendb_id",
-  "identifiers",
-  "general_product_information",
-  "retailer_listings",
-  "version",
-  "region",
-  "pricing_enabled",
-  "verified",
-  "source_product_id",
-  "channel",
-  "source",
-  "type",
-  "value",
-  "manufacturer_url",
-  "url",
-  "website",
-  "product_url",
-]);
-const hiddenValuePattern = /https?:\/\//i;
-const structuredOnlinerFactPattern =
-  /^(?:20\d{2}\s*г(?:\.|од)?[,;]|сокет\s+|\d+\s+яд(?:ер|ра)[,.].*\d+\s+поток|частота\s+\d|кэш\s+\d|техпроцесс\s+\d|поддержка\s+(?:ddr|lpddr)|(?:tdp|тепловыделение)\s*\d|matx\b|mini[- ]?itx\b|чипсет(?:\s|$)|память\s+\d+xddr|слоты\s*:|\d+xm\.2\b|802\.11|\d+(?:\s*\+\s*\d+)*\s*фаз\s*питания|\d+\s*(?:гб|gb|тб|tb)(?:\s*$|\s*g?ddr)|\d+\s*модул|cl\s*\d+|тайминги(?:\s|$)|напряжение(?:\s|$)|pci(?:e|\s+express)\s*[\d.]|контроллер(?:\s|$)|микросхемы(?:\s|$)|последовательный\s+доступ|случайный\s+доступ|совместимост[ьи]\s+с\s+ps5|2[.,]5\"|3[.,]5\"|\d+\s*мгц(?:\s*\/\s*\d+\s*мгц)?|\d+\s*(?:sp|rt[ -]?ядер)|трассировк[аи]\s+луч|\d+\s*бит(?:\s|$)|\d+(?:[.,]5)?\s*слот(?:а|ов)?(?:\s|$)|питани[ея]\s+(?:\d+\s*pin|нет)(?:\s|$)|(?:hdmi|displayport|vga|dvi)(?:\s*[,/]\s*(?:hdmi|displayport|vga|dvi))+)/i;
-
-function normalizeSpecKey(key: string): string {
-  return key
-    .replace(/([a-z])([A-Z])/g, "$1_$2")
-    .replace(/[\s-]+/g, "_")
-    .toLowerCase();
-}
-
-/** Converts known compact facts from older Onliner imports for display and comparison. */
-function normalizeLegacyOnlinerFacts(source: unknown, category: string): unknown {
-  if (!source || typeof source !== "object" || Array.isArray(source)) return source;
-  const specifications = { ...(source as Record<string, unknown>) };
-  const facts = Object.entries(specifications)
-    .filter(([key, value]) => /^onliner_fact_\d+$/i.test(key) && typeof value === "string")
-    .map(([, value]) => String(value));
-  const text = facts.join(", ");
-  const setIfMissing = (key: string, value: string | number | boolean | undefined) => {
-    if (value !== undefined && value !== "" && specifications[key] == null) specifications[key] = value;
-  };
-  const videoMemory = text.match(/(\d+(?:[.,]\d+)?)\s*ГБ\s*(G?DDR\d(?:X)?)/i);
-  if (videoMemory) {
-    setIfMissing("memory", Number(videoMemory[1].replace(",", ".")));
-    setIfMissing("memory_type", videoMemory[2].toUpperCase());
-  }
-  setIfMissing("socket", text.match(/сокет\s+([^,;]+)/i)?.[1]?.trim());
-  if (typeof specifications.socket === "string")
-    specifications.socket = specifications.socket.replace(/^(?:AMD|Intel)\s+/i, "");
-  const cpuCores = text.match(/(\d+)\s*яд(?:ер|ра)(?:[^\d]{0,24}(\d+)\s*поток)?/i);
-  if (cpuCores) {
-    setIfMissing("cores", cpuCores[1]);
-    setIfMissing("threads", cpuCores[2]);
-  }
-  setIfMissing("cache", text.match(/кэш\s+([^,;]+)/i)?.[1]?.trim());
-  setIfMissing("lithography", text.match(/техпроцесс\s+([^,;]+)/i)?.[1]?.trim());
-  setIfMissing("tdp", text.match(/(?:tdp|теплопакет|энергопотребление)\s*(\d+(?:[.,]\d+)?)\s*(?:w|вт)/i)?.[1]);
-  const cpuClocks = text.match(/частота\s*(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*ГГц/i);
-  if (cpuClocks) {
-    setIfMissing("boost_clock", cpuClocks[1]);
-    setIfMissing("base_clock", cpuClocks[2]);
-  }
-  setIfMissing("memory_type", text.match(/(?:поддержка|тип памяти)\s*(DDR\d(?:L|X)?)/i)?.[1]?.toUpperCase());
-  setIfMissing("memory_slots", text.match(/(\d+)\s*слот(?:а|ов)?\s*(?:оперативной\s*)?памяти/i)?.[1]);
-  const boardMemory = text.match(/память\s+(\d+)x(DDR[3-5](?:\s+\w+)?)/i);
-  if (boardMemory) {
-    setIfMissing("memory_slots", boardMemory[1]);
-    setIfMissing("memory_type", boardMemory[2].match(/DDR[3-5]/i)?.[0]?.toUpperCase());
-  }
-  const boardForm = text.match(/\b(mATX|Micro-ATX|Mini[- ]?ITX|E-ATX|ATX)\b/i)?.[1];
-  if (boardForm) setIfMissing("form_factor", /^mATX$/i.test(boardForm) ? "Micro-ATX" : /^mini[- ]?itx$/i.test(boardForm) ? "Mini-ITX" : boardForm);
-  setIfMissing("chipset", text.match(/чипсет\s+([^,;]+)/i)?.[1]?.trim());
-  setIfMissing("pcie_slots", text.match(/слоты\s*:\s*([^,;]+)/i)?.[1]?.trim());
-  setIfMissing("m_2_slots", text.match(/(\d+)xM\.2\b/i)?.[1]);
-  setIfMissing("wifi", text.match(/(802\.11\w+(?:\s*\(Wi-Fi\s*[^)]*\))?)/i)?.[1]);
-  setIfMissing("bluetooth", text.match(/(Bluetooth\s*[\d.]+)/i)?.[1]);
-  setIfMissing("power_phases", text.match(/(\d+(?:\s*\+\s*\d+)*)\s*фаз\s*питания/i)?.[1]);
-  setIfMissing("max_memory", text.match(/(?:до|максимум)\s*(\d+)\s*ГБ\s*(?:оперативной\s*)?памяти/i)?.[1]);
-  if (["ram", "storage"].includes(category)) {
-    const capacity = text.match(/(\d+(?:[.,]\d+)?)\s*(ТБ|TB|ГБ|GB)/i);
-    if (capacity) {
-      const amount = Number(capacity[1].replace(",", "."));
-      setIfMissing("capacity", /тб|tb/i.test(capacity[2]) ? amount * 1024 : amount);
-    }
-  }
-  setIfMissing("module_count", text.match(/(\d+)\s*модул(?:я|ей)(?:\s|$)/i)?.[1]);
-  setIfMissing("module_capacity", text.match(/по\s*(\d+(?:[.,]\d+)?)\s*(?:ГБ|GB)/i)?.[1]);
-  setIfMissing("cas_latency", text.match(/\bCL\s*(\d+)\b/i)?.[1]);
-  setIfMissing("timings", text.match(/тайминги\s+([\d-]+)/i)?.[1]);
-  setIfMissing("voltage", text.match(/напряжение\s*([\d.,]+\s*В)/i)?.[1]);
-  setIfMissing("sequential_read", text.match(/(?:чтени[ея]|read)\s*(?:до)?\s*(\d+(?:[.,]\d+)?)\s*(?:МБ\/с|MB\/s)/i)?.[1]);
-  setIfMissing("sequential_write", text.match(/(?:запис[ьи]|write)\s*(?:до)?\s*(\d+(?:[.,]\d+)?)\s*(?:МБ\/с|MB\/s)/i)?.[1]);
-  const sequential = text.match(/последовательный\s+доступ\s*:\s*(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:МБайт|МБ|MB)\/с/i);
-  if (sequential) {
-    setIfMissing("sequential_read", sequential[1]);
-    setIfMissing("sequential_write", sequential[2]);
-  }
-  const random = text.match(/случайный\s+доступ\s*:\s*(\d+)\s*\/\s*(\d+)\s*IOps/i);
-  if (random) {
-    setIfMissing("random_read_iops", random[1]);
-    setIfMissing("random_write_iops", random[2]);
-  }
-  setIfMissing("controller", text.match(/контроллер\s+([^,;]+)/i)?.[1]?.trim());
-  setIfMissing("flash_memory", text.match(/микросхемы\s+([^,;]+)/i)?.[1]?.trim());
-  setIfMissing("interface", text.match(/\b(PCI(?:e|\s+Express)\s*[\d.]+\s*x\d+|SATA\s*[\d.]*)\b/i)?.[1]);
-  setIfMissing("form_factor", text.match(/(M\.2\s*\d{4}|2[.,]5\"|3[.,]5\")/i)?.[1]);
-  if (/совместимост[ьи]\s+с\s+PS5/i.test(text)) setIfMissing("ps5_compatible", true);
-  setIfMissing("supported_sockets", text.match(/(?:сокет(?:ы|а)?|совместим(?:ость|ые сокеты))\s*[:—-]?\s*([^,;]+)/i)?.[1]?.trim());
-  setIfMissing("height", text.match(/высот[аы]\s*(\d+(?:[.,]\d+)?)\s*мм/i)?.[1]);
-  const clocks = text.match(/(\d+(?:[.,]\d+)?)\s*МГц\s*\/\s*(\d+(?:[.,]\d+)?)\s*МГц/i);
-  if (clocks) {
-    setIfMissing("gpu_base_clock", clocks[1]);
-    setIfMissing("gpu_boost_clock", clocks[2]);
-  }
-  if (!clocks) setIfMissing("gpu_clock", text.match(/(?:^|[,;])\s*(\d+(?:[.,]\d+)?)\s*МГц\b/i)?.[1]);
-  setIfMissing("shader_cores", text.match(/(\d+)\s*sp\b/i)?.[1]);
-  setIfMissing("ray_tracing_cores", text.match(/(\d+)\s*RT[ -]?ядер/i)?.[1]);
-  if (/трассировк[аи]\s+луч/i.test(text)) setIfMissing("ray_tracing", true);
-  setIfMissing("memory_bus_width", text.match(/(\d+)\s*бит(?:\s|$)/i)?.[1]);
-  setIfMissing("occupies_slots", text.match(/(\d+(?:[.,]5)?)\s*слот(?:а|ов)?(?:\s|$)/i)?.[1]);
-  setIfMissing("power_connectors", text.match(/питани[ея]\s*([^,;]+)/i)?.[1]?.trim());
-  setIfMissing("display_outputs", text.match(/\b(?:HDMI|DisplayPort|VGA|DVI)(?:\s*[,/]\s*(?:HDMI|DisplayPort|VGA|DVI))+/i)?.[0]);
-  return specifications;
-}
-
-function getSpecificationEntries(item: ComponentItem): SpecEntry[] {
-  if (!item.specifications?.trim()) return [];
-  let source: unknown;
-  try {
-    source = JSON.parse(item.specifications);
-  } catch {
-    source = Object.fromEntries(
-      item.specifications.split(/\r?\n/).flatMap((line) => {
-        const match = line.match(/^\s*([^:：]+)\s*[:：]\s*(.+)\s*$/);
-        return match ? [[match[1].trim(), match[2].trim()]] : [];
-      }),
-    );
-  }
-  source = normalizeLegacyOnlinerFacts(source, item.category);
-  const entries: SpecEntry[] = [];
-  const add = (key: string, value: unknown, parent = "") => {
-    const normalized = normalizeSpecKey(key);
-    if (
-      hiddenSpecificationKeys.has(normalized) ||
-      value == null ||
-      value === ""
-    )
-      return;
-    if (typeof value === "object") {
-      if (Array.isArray(value)) {
-        const printable = value
-          .filter(
-            (v) =>
-              v != null &&
-              typeof v !== "object" &&
-              !hiddenValuePattern.test(String(v)),
-          )
-          .map(String);
-        if (printable.length)
-          entries.push({
-            label: specificationLabels[normalized] ?? keyToLabel(key),
-            value: printable.join(", "),
-          });
-      } else {
-        const obj = value as Record<string, unknown>;
-        if (normalized === "metadata") {
-          for (const metaKey of [
-            "series",
-            "variant",
-            "releaseYear",
-            "part_numbers",
-          ])
-            if (obj[metaKey] != null) add(metaKey, obj[metaKey]);
-        } else if (normalized === "cores") {
-          if (obj.total != null) add("total", obj.total);
-          if (obj.threads != null) add("threads", obj.threads);
-          Object.entries(obj)
-            .filter(([child]) => !["total", "threads"].includes(child))
-            .forEach(([child, childValue]) => add(child, childValue, key));
-        } else {
-          Object.entries(obj).forEach(([childKey, childValue]) =>
-            add(childKey, childValue, key),
-          );
-        }
-      }
-      return;
-    }
-    let shown = String(value).trim();
-    if (!shown || hiddenValuePattern.test(shown)) return;
-    if (typeof value === "boolean") shown = value ? "Да" : "Нет";
-    if (
-      normalized === "capacity" &&
-      ["ram", "storage"].includes(item.category) &&
-      !/гб|gb/i.test(shown)
-    )
-      shown += " ГБ";
-    if (
-      [
-        "max_video_card_length",
-        "max_cpu_cooler_height",
-        "length",
-        "height",
-        "width",
-      ].includes(normalized) &&
-      /^\d+(\.\d+)?$/.test(shown)
-    )
-      shown += " мм";
-    if (["wattage", "tdp"].includes(normalized) && /^\d+(\.\d+)?$/.test(shown))
-      shown += " Вт";
-    if (normalized === "memory" && typeof value === "number") shown += " ГБ";
-    const label =
-      normalized === "microarchitecture" && /\b(?:oem|box)\b|без\s+(?:коробки|кулера)/i.test(shown)
-        ? "Комплектация"
-        :
-      specificationLabels[normalized] ??
-      (parent ? keyToLabel(key) : keyToLabel(key));
-    entries.push({ label, value: shown });
-  };
-  if (source && typeof source === "object" && !Array.isArray(source)) {
-    Object.entries(source as Record<string, unknown>).forEach(([key, value]) =>
-      add(key, value),
-    );
-  }
-  const seen = new Set<string>();
-  const primarySocket = entries.find((entry) => entry.label === "Сокет")?.value;
-  const sameSocketOnly = (value: string) => {
-    if (!primarySocket) return false;
-    const listed = value
-      .split(/[,;/|]/)
-      .map((socket) => socket.trim().toLowerCase())
-      .filter(Boolean);
-    return listed.length === 1 && listed[0] === primarySocket.trim().toLowerCase();
-  };
-  return entries.filter((entry) => {
-    // Старые импорты сохраняли тот же факт и как onliner_fact_N, и как
-    // нормализованное поле. Скрываем только уже распознанные дубли: прочие
-    // факты Onliner (например комплектацию) остаются в карточке.
-    if (
-      /^onliner_fact_\d+$/i.test(normalizeSpecKey(entry.label)) &&
-      structuredOnlinerFactPattern.test(entry.value)
-    )
-      return false;
-    if (entry.label === "Поддерживаемые сокеты" && sameSocketOnly(entry.value))
-      return false;
-    const key = `${entry.label.toLowerCase()}|${entry.value.toLowerCase()}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-function keyToLabel(key: string): string {
-  const normalized = normalizeSpecKey(key);
-  return (
-    specificationLabels[normalized] ??
-    normalized
-      .split("_")
-      .filter(Boolean)
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join(" ")
-  );
-}
-
-function descriptionText(value: string | null): string {
-  return (value ?? "")
-    .replace(/^Импортировано из BuildCores OpenDB\.\s*/i, "")
-    .replace(/(?:Страница|Сайт) производителя\s*:\s*https?:\/\/\S+/gi, "")
-    .replace(/https?:\/\/\S+/gi, "")
-    .replace(/\s*[·|]\s*[·|]\s*/g, " · ")
-    .replace(/^\s*[·|]\s*|\s*[·|]\s*$/g, "")
-    .trim();
-}
-
-function formatSpecificationsForEdit(item: ComponentItem): string {
-  return getSpecificationEntries(item)
-    .map((entry) => `${entry.label}: ${entry.value}`)
-    .join("\n");
-}
-
-function specificationGroup(label: string): string {
-  const value = label.toLowerCase();
-  if (
-    /ядра|потоки|частот|тепловыдел|tdp|энергопотреб|мощност|скорость памяти|cas latency|тайминг|чтени|записи|профил/.test(
-      value,
-    )
-  )
-    return "Производительность";
-  if (
-    /сокет|чипсет|тип памяти|слоты памяти|максимальный объём памяти|поддерживаем|интерфейс|ecc|registered/.test(
-      value,
-    )
-  )
-    return "Совместимость и подключение";
-  if (
-    /форм-фактор|длина|высота|ширина|размер|отсек|цвет|подсвет|радиатор|вентилятор|боковая панель|корпус|объём корпуса|rgb/.test(
-      value,
-    )
-  )
-    return "Конструкция и внешний вид";
-  if (
-    /серия|вариант|год выпуска|артикул|производитель|сертификат эффективности|модульные кабели/.test(
-      value,
-    )
-  )
-    return "Дополнительные сведения";
-  return "Основные характеристики";
-}
-
-function groupSpecifications(
-  entries: SpecEntry[],
-): { title: string; entries: SpecEntry[] }[] {
-  const order = [
-    "Основные характеристики",
-    "Производительность",
-    "Совместимость и подключение",
-    "Конструкция и внешний вид",
-    "Дополнительные сведения",
-  ];
-  const groups = new Map<string, SpecEntry[]>();
-  entries.forEach((entry) => {
-    const group = specificationGroup(entry.label);
-    if (!groups.has(group)) groups.set(group, []);
-    groups.get(group)!.push(entry);
-  });
-  return order
-    .filter((title) => groups.has(title))
-    .map((title) => ({ title, entries: groups.get(title)! }));
-}
-
 const emptyForm: ComponentForm = {
   categoryId: "",
   manufacturer: "",
   model: "",
   description: "",
   price: "",
-  powerW: "",
-  specifications: "",
+  requiredValues: {},
+  extras: extraRows({}, specificationLabels),
   imageUrl: "",
   imageUrls: "",
 };
-const categoryIcons: Record<string, typeof Cpu> = {
-  cpu: Cpu,
-  gpu: CircuitBoard,
-  motherboard: SlidersHorizontal,
-  ram: MemoryStick,
-  storage: HardDrive,
-  cooling: Fan,
-  psu: Zap,
-  case: Box,
-};
 const multiQuantityCategories = new Set(["ram", "cooling", "storage"]);
+const needsBoardCapacity = (item: ComponentItem) => item.category === "ram" || item.category === "storage";
+
+async function fetchQuantityLimits(componentIds: string[], candidateIds: string[], signal?: AbortSignal): Promise<Record<string, number>> {
+  const response = await fetch('/api/v1/components/quantity-limits', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ componentIds, candidateIds }), signal,
+  });
+  if (!response.ok) throw new Error('Не удалось получить ограничения по количеству комплектующих.');
+  return response.json();
+}
 const catalogPageSize = 24;
-
-function getComponentIcon(item: ComponentItem): typeof Cpu {
-  const category = (
-    item.categoryEntity?.slug ??
-    item.category ??
-    ""
-  ).toLowerCase();
-  const categoryName = (item.categoryEntity?.name ?? "").toLowerCase();
-  if (category === "gpu" || /видеокарт|графическ/.test(categoryName))
-    return CircuitBoard;
-  if (category === "motherboard" || /материнск/.test(categoryName))
-    return SlidersHorizontal;
-  if (category === "ram" || /оперативн.*памят/.test(categoryName))
-    return MemoryStick;
-  if (category === "storage" || /накопител|ssd|hdd/.test(categoryName))
-    return HardDrive;
-  if (category === "cooling" || /охлажден|кулер/.test(categoryName)) return Fan;
-  if (category === "psu" || /блок питания/.test(categoryName)) return Zap;
-  if (category === "case" || /корпус/.test(categoryName)) return Box;
-  return categoryIcons[category] ?? Cpu;
-}
-
-function getComponentImages(item: ComponentItem): string[] {
-  const values: string[] = [];
-  if (item.imageUrls) {
-    try {
-      const parsed: unknown = JSON.parse(item.imageUrls);
-      if (Array.isArray(parsed))
-        values.push(
-          ...parsed.filter(
-            (value): value is string => typeof value === "string",
-          ),
-        );
-    } catch {
-      /* Older records may not have a gallery yet. */
-    }
-  }
-  if (item.imageUrl) values.unshift(item.imageUrl);
-  return [...new Set(values.filter((url) => /^https?:\/\//i.test(url)))];
-}
-
-function getComponentPreviewImages(item: ComponentItem): string[] {
-  const values: string[] = [];
-  if (item.imagePreviewUrls) {
-    try {
-      const parsed: unknown = JSON.parse(item.imagePreviewUrls);
-      if (Array.isArray(parsed))
-        values.push(
-          ...parsed.filter(
-            (value): value is string => typeof value === "string",
-          ),
-        );
-    } catch {
-      /* Older records may not have preview images yet. */
-    }
-  }
-  if (item.imagePreviewUrl) values.unshift(item.imagePreviewUrl);
-  if (!values.length) return getComponentImages(item);
-  return [...new Set(values.filter((url) => /^https?:\/\//i.test(url)))];
-}
-
-function getPriceOffers(
-  item: ComponentItem,
-): { shop: string; price: number; url: string | null }[] {
-  if (!item.priceOffers) return [];
-  try {
-    const parsed: unknown = JSON.parse(item.priceOffers);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (offer): offer is { shop: string; price: number; url: string | null } =>
-        Boolean(offer) &&
-        typeof offer.shop === "string" &&
-        Number.isFinite(Number(offer.price)),
-    );
-  } catch {
-    return [];
-  }
-}
 
 function App() {
   const [apiStatus, setApiStatus] = useState<"checking" | "online" | "offline">(
@@ -771,6 +170,9 @@ function App() {
     {},
   );
   const [detailsItem, setDetailsItem] = useState<ComponentItem | null>(null);
+  const detailSpecs = useMemo(() => detailsItem ? getSpecificationEntries(detailsItem) : [], [detailsItem]);
+  const detailImages = useMemo(() => detailsItem ? getComponentImages(detailsItem) : [], [detailsItem]);
+  const detailOffers = useMemo(() => detailsItem ? getPriceOffers(detailsItem) : [], [detailsItem]);
   const [detailsImageIndex, setDetailsImageIndex] = useState(0);
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -783,6 +185,7 @@ function App() {
   const [catalogSort, setCatalogSort] = useState<'name' | 'price-asc' | 'price-desc'>('name');
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
+  const priceRangeError = invalidPriceRange(minPrice, maxPrice);
   const [catalogPage, setCatalogPage] = useState(1);
   const [catalogTotal, setCatalogTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -790,6 +193,10 @@ function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ComponentItem | null>(null);
   const [form, setForm] = useState<ComponentForm>(emptyForm);
+  const [componentFormError, setComponentFormError] = useState("");
+  const formCategory = categories.find(c => c.id === form.categoryId);
+  const requiredFields = formCategory?.requiredSpecifications ?? [];
+  const activeFields = activeRequirements(requiredFields, form.requiredValues);
   const [saving, setSaving] = useState(false);
   const [authUser, setAuthUser] = useState<AuthUser | null>(() => {
     try {
@@ -820,8 +227,60 @@ function App() {
     [],
   );
   const [compatibility, setCompatibility] =
-    useState<CompatibilityResult | null>(null);
+    useState<(CompatibilityResult & { selection: ComponentItem[] }) | null>(null);
   const [compatibilityError, setCompatibilityError] = useState("");
+  const quantityRequest = useMemo(() => {
+    const visible = detailsItem ? [...components, detailsItem] : components;
+    return {
+      componentIds: selectedComponents.map(item => item.id),
+      candidateIds: [...new Set(visible.filter(needsBoardCapacity).map(item => item.id))],
+    };
+  }, [components, detailsItem, selectedComponents]);
+  const [quantityLimits, setQuantityLimits] = useState<{ request: typeof quantityRequest; values: Record<string, number> } | null>(null);
+  const [quantityError, setQuantityError] = useState("");
+  const selectedQuantities = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of selectedComponents) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
+    return counts;
+  }, [selectedComponents]);
+  const hasSelectedMemoryOrDrives = selectedComponents.some(needsBoardCapacity);
+  useEffect(() => {
+    setQuantityError("");
+    if (!quantityRequest.candidateIds.length && !hasSelectedMemoryOrDrives) return;
+    const controller = new AbortController();
+    fetchQuantityLimits(quantityRequest.componentIds, quantityRequest.candidateIds, controller.signal)
+      .then(values => { if (!controller.signal.aborted) setQuantityLimits({ request: quantityRequest, values }); })
+      .catch(() => { if (!controller.signal.aborted) setQuantityError('Не удалось загрузить доступное количество памяти и накопителей.'); });
+    return () => controller.abort();
+  }, [quantityRequest, hasSelectedMemoryOrDrives]);
+
+  function quantityLimit(item: ComponentItem) {
+    if (!needsBoardCapacity(item)) return 10;
+    return quantityLimits?.request === quantityRequest ? quantityLimits.values[item.id] ?? 0 : 0;
+  }
+
+  function quantityHint(item: ComponentItem) {
+    if (!needsBoardCapacity(item)) return "Увеличить количество";
+    if (quantityLimits?.request !== quantityRequest) return quantityError || "Определяется доступное количество";
+    const max = quantityLimit(item);
+    if (item.category === "storage") return "Кнопка учитывает общее число разъёмов M.2 и SATA. Совместимость проверяется в сборке.";
+    if (max > 0) return `По лимиту каталога можно выбрать до ${max} шт. этой модели. Слоты выбранной платы проверяются в сборке.`;
+    return "Этот комплект превысит максимальное число модулей памяти по каталогу.";
+  }
+
+  function buildQuantity(item: ComponentItem, count: number) {
+    if (!needsBoardCapacity(item)) return <output>×{count}</output>;
+    const hasBoard = selectedComponents.some(part => part.category === "motherboard");
+    const checked = compatibility?.selection === selectedComponents ? compatibility : null;
+    const drive = checked?.driveLimits?.[item.id];
+    const ramMax = checked?.ramLimits?.[item.id];
+    const max = hasBoard ? ramMax ?? drive?.max : quantityLimits?.request === quantityRequest ? quantityLimit(item) : undefined;
+    const hint = ramMax !== undefined
+      ? `С учётом других модулей на выбранной плате помещается до ${ramMax} шт. этой модели.`
+      : drive ? `Для этой модели доступно разъёмов ${drive.connector} с учётом других накопителей — ${drive.max}.`
+      : quantityHint(item);
+    return <output className={max !== undefined && count > max ? "quantity-exceeded" : undefined} title={hint}>{count} / {max ?? "…"}</output>;
+  }
   const [replacementSuggestion, setReplacementSuggestion] = useState<ReplacementSuggestion | null>(null);
   const [replacementLoadingFor, setReplacementLoadingFor] = useState<string | null>(null);
   const catalogSyncRef = useRef<() => void>(() => undefined);
@@ -842,7 +301,7 @@ function App() {
   const [adminConfigurationOwnerId, setAdminConfigurationOwnerId] = useState<string | null>(null);
   const [adminUserSearch, setAdminUserSearch] = useState("");
   const [adminCategories, setAdminCategories] = useState<Category[]>([]);
-  const [categoryEditor, setCategoryEditor] = useState<{ category: Category | null; name: string; slug: string; description: string } | null>(null);
+  const [categoryEditor, setCategoryEditor] = useState<{ category: Category | null; name: string; slug: string; description: string; error?: string } | null>(null);
   const [adminError, setAdminError] = useState("");
   const [
     pendingConfigurationConfirmation,
@@ -890,39 +349,20 @@ function App() {
     ? components.filter((item) => item.categoryId === categoryId || item.categoryEntity?.id === categoryId || item.category === activeCategory?.slug)
     : components, [components, categoryId, activeCategory?.slug]);
   const manufacturers = specificationFilterOptions.manufacturer ?? [];
-  const characteristicBounds = useMemo(() => {
-    const filter = activeCharacteristicFilter;
-    if (!filter) return { min: 0, max: 0 };
-    const values = categoryComponents.map((item) => {
-      const raw = filter.fromPower && item.powerW != null ? String(item.powerW) : getSpecificationEntries(item).find((entry) => filter.labels.test(entry.label))?.value;
-      const value = Number(raw?.replace(',', '.').match(/\d+(?:\.\d+)?/)?.[0]);
-      return Number.isFinite(value) ? value : null;
-    }).filter((value): value is number => value != null);
-    return values.length ? { min: Math.min(...values), max: Math.max(...values) } : { min: 0, max: 0 };
-  }, [categoryComponents, activeCharacteristicFilter]);
+  const characteristicBounds = useMemo(
+    () => characteristicValues(categoryComponents, activeCharacteristicFilter),
+    [categoryComponents, activeCharacteristicFilter],
+  );
   const filteredComponents = useMemo(() => {
-    const filter = activeCharacteristicFilter;
-    let result = manufacturerFilters.length ? categoryComponents.filter((item) => manufacturerFilters.includes(item.manufacturer)) : categoryComponents;
-    if (filter && (characteristicMin !== "" || characteristicMax !== "")) result = result.filter((item) => {
-      const entries = getSpecificationEntries(item);
-      const raw =
-        filter.fromPower && item.powerW != null
-          ? String(item.powerW)
-          : entries.find((entry) => filter.labels.test(entry.label))?.value;
-      const numeric = Number(
-        raw?.replace(",", ".").match(/\d+(?:\.\d+)?/)?.[0],
-      );
-      return Number.isFinite(numeric) && (characteristicMin === '' || numeric >= Number(characteristicMin)) && (characteristicMax === '' || numeric <= Number(characteristicMax));
+    const min = characteristicMin === "" ? -Infinity : Number(characteristicMin);
+    const max = characteristicMax === "" ? Infinity : Number(characteristicMax);
+    return categoryComponents.filter(item => {
+      if (manufacturerFilters.length && !manufacturerFilters.includes(item.manufacturer)) return false;
+      if (!activeCharacteristicFilter || (characteristicMin === "" && characteristicMax === "")) return true;
+      const value = characteristicBounds.values.get(item.id);
+      return value !== undefined && value >= min && value <= max;
     });
-    return result;
-  }, [
-    categoryComponents,
-    activeCharacteristicFilter,
-    characteristicMin,
-    characteristicMax,
-    manufacturerFilters,
-    catalogSort,
-  ]);
+  }, [categoryComponents, manufacturerFilters, activeCharacteristicFilter, characteristicBounds, characteristicMin, characteristicMax]);
   const catalogPageCount = Math.max(
     1,
     Math.ceil(catalogTotal / catalogPageSize),
@@ -1028,6 +468,10 @@ function App() {
       setAuthError("Пароль не может быть длиннее 72 символов.");
       return;
     }
+    if (authMode === "register" && !authPassword.trim()) {
+      setAuthError("Пароль не может состоять только из пробелов.");
+      return;
+    }
     if (authMode === "register" && authPassword.length < 8) {
       setAuthError("Для регистрации пароль должен содержать не менее 8 символов.");
       return;
@@ -1061,10 +505,7 @@ function App() {
         throw new Error(
           "Сервер вернул некорректный ответ. Проверьте журнал API.",
         );
-      setAuthToken(body.accessToken);
-      setAuthUser(body.user);
-      localStorage.setItem("pc-configurator-token", body.accessToken);
-      localStorage.setItem("pc-configurator-user", JSON.stringify(body.user));
+      saveSession(body.accessToken, body.user);
       setAuthModalOpen(false);
       setAuthPassword("");
     } catch (e) {
@@ -1093,7 +534,7 @@ function App() {
 
   async function selectProfileAvatar(file: File | null) {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
+    if (!file.size || !file.type.startsWith("image/")) {
       setProfileError("Выберите файл изображения.");
       return;
     }
@@ -1102,11 +543,19 @@ function App() {
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => {
-      setProfileAvatarUrl(
-        typeof reader.result === "string" ? reader.result : null,
-      );
-      setProfileError("");
+    reader.onerror = () => setProfileError("Не удалось прочитать файл.");
+    reader.onload = async () => {
+      const url = reader.result;
+      if (typeof url !== "string") return setProfileError("Не удалось прочитать файл.");
+      const preview = new Image();
+      preview.src = url;
+      try {
+        await preview.decode();
+        setProfileAvatarUrl(url);
+        setProfileError("");
+      } catch {
+        setProfileError("Не удалось открыть изображение. Проверьте формат файла.");
+      }
     };
     reader.readAsDataURL(file);
   }
@@ -1114,17 +563,26 @@ function App() {
   async function submitProfile(event: FormEvent) {
     event.preventDefault();
     setProfileError("");
+    const displayName = profileDisplayName.trim();
+    const email = profileEmail.trim().toLowerCase();
+    const nameChanged = displayName !== (authUser?.displayName ?? "");
+    if (nameChanged && displayName.length < 2) return setProfileError("Имя должно содержать не менее двух символов.");
+    if (!emailPattern.test(email)) return setProfileError("Укажите корректный адрес электронной почты.");
+    if (profileNewPassword && !profileNewPassword.trim()) return setProfileError("Новый пароль не может состоять только из пробелов.");
+    if ((email !== authUser?.email || profileNewPassword) && !profileCurrentPassword) {
+      return setProfileError("Для смены почты или пароля введите текущий пароль.");
+    }
     setProfileBusy(true);
     try {
       const response = await fetch("/api/v1/auth/me", {
         method: "PATCH",
         headers: authHeaders(true),
         body: JSON.stringify({
-          displayName: profileDisplayName,
-          email: profileEmail,
+          displayName: nameChanged ? displayName : undefined,
+          email,
           currentPassword: profileCurrentPassword || undefined,
           newPassword: profileNewPassword || undefined,
-          avatarUrl: profileAvatarUrl,
+          avatarUrl: profileAvatarUrl === authUser?.avatarUrl ? undefined : profileAvatarUrl,
         }),
       });
       const body = await response.json().catch(() => null);
@@ -1234,42 +692,11 @@ function App() {
     }
   }
 
-  async function manageCategory(
-    action: "create" | "rename" | "delete",
-    category?: Category,
-  ) {
-    const name =
-      action === "create"
-        ? window.prompt("Название новой категории:")
-        : action === "rename"
-          ? window.prompt("Новое название категории:", category?.name)
-          : null;
-    if ((action === "create" || action === "rename") && !name?.trim()) return;
+  async function deleteCategory(category: Category) {
     try {
-      const url =
-        action === "create"
-          ? "/api/v1/admin/categories"
-          : `/api/v1/admin/categories/${category!.id}`;
-      const response = await fetch(url, {
-        method:
-          action === "create"
-            ? "POST"
-            : action === "rename"
-              ? "PATCH"
-              : "DELETE",
-        headers: authHeaders(action !== "delete"),
-        body:
-          action === "create"
-            ? JSON.stringify({
-                name: name!.trim(),
-                slug: name!
-                  .trim()
-                  .toLowerCase()
-                  .replace(/[^a-z0-9]+/g, "-"),
-              })
-            : action === "rename"
-              ? JSON.stringify({ name: name!.trim() })
-              : undefined,
+      const response = await fetch(`/api/v1/admin/categories/${category.id}`, {
+        method: "DELETE",
+        headers: authHeaders(),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
@@ -1295,11 +722,32 @@ function App() {
   }
 
   async function saveCategoryEditor(event: FormEvent) {
-    event.preventDefault(); if (!categoryEditor) return;
-    const { category, name, slug, description } = categoryEditor;
-    const response = await fetch(category ? `/api/v1/admin/categories/${category.id}` : '/api/v1/admin/categories', { method: category ? 'PATCH' : 'POST', headers: authHeaders(true), body: JSON.stringify(category ? { name, description } : { name, slug, description }) });
-    if (!response.ok) { setAdminError('Не удалось сохранить категорию'); return; }
-    setCategoryEditor(null); await loadAdministration();
+    event.preventDefault();
+    if (!categoryEditor) return;
+    const { category } = categoryEditor;
+    const name = categoryEditor.name.trim();
+    const slug = categoryEditor.slug.trim().toLowerCase();
+    const description = categoryEditor.description.trim();
+    const fail = (error: string) => setCategoryEditor(current => current && { ...current, error });
+    if (name.length < 2) return fail("Введите название длиной от 2 до 100 символов.");
+    if (!category && (slug.length < 2 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))) {
+      return fail("Для кода используйте от 2 до 40 латинских букв и цифр. Между словами можно ставить дефис.");
+    }
+    try {
+      const response = await fetch(category ? '/api/v1/admin/categories/' + category.id : '/api/v1/admin/categories', {
+        method: category ? 'PATCH' : 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify(category ? { name, description } : { name, slug, description }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        return fail(Array.isArray(body?.message) ? body.message.join(" ") : body?.message || "Не удалось сохранить категорию.");
+      }
+      setCategoryEditor(null);
+      await loadAdministration();
+    } catch {
+      fail("Не удалось подключиться к серверу.");
+    }
   }
 
   useEffect(() => {
@@ -1434,7 +882,7 @@ function App() {
               ? body.message.join(", ")
               : body?.message || "Не удалось проверить совместимость.",
           );
-        if (active) setCompatibility(body as CompatibilityResult);
+        if (active) setCompatibility({ ...body, selection: selectedComponents });
       } catch (e) {
         if (active) {
           setCompatibility(null);
@@ -1452,12 +900,21 @@ function App() {
     };
   }, [selectedComponents]);
 
-  function toggleSelectedComponent(item: ComponentItem) {
-    setSelectedComponents((current) =>
-      current.some((component) => component.id === item.id)
-        ? current.filter((component) => component.id !== item.id)
-        : [...current, item],
-    );
+  async function toggleSelectedComponent(item: ComponentItem) {
+    const removing = selectedComponents.some(component => component.id === item.id);
+    const next = removing ? selectedComponents.filter(component => component.id !== item.id) : [...selectedComponents, item];
+    if (!removing && (item.category === "motherboard" || item.category === "case")) {
+      if (selectedComponents.some(component => component.category === item.category)) {
+        const message = item.category === "motherboard"
+          ? "Сначала уберите из сборки уже выбранную материнскую плату."
+          : "Сначала уберите из сборки уже выбранный корпус.";
+        setQuantityError(message);
+        setConfigurationMessage(message);
+        return;
+      }
+      if (item.category === "motherboard" && !await quantitiesFit(next)) return;
+    }
+    setSelectedComponents(current => current === selectedComponents ? next : current);
     setConfigurationMessage("");
   }
 
@@ -1480,8 +937,28 @@ function App() {
     }
   }
 
-  function applyReplacement(targetComponentId: string, replacement: ComponentItem) {
-    setSelectedComponents((current) => current.map((item) => item.id === targetComponentId ? replacement : item));
+  async function quantitiesFit(next: ComponentItem[]) {
+    if (!next.some(needsBoardCapacity)) return true;
+    let message: string;
+    try {
+      const limits = await fetchQuantityLimits(next.map(item => item.id), []);
+      const excess = next.find(item => needsBoardCapacity(item) && next.filter(other => other.id === item.id).length > limits[item.id]);
+      if (!excess) return true;
+      message = limits[excess.id] === 0
+        ? `При таком выборе для «${excess.model}» нет подходящего места. Уберите эту модель или выберите другую комплектующую.`
+        : `При таком выборе для «${excess.model}» доступно до ${limits[excess.id]} шт. Уменьшите количество или выберите другую комплектующую.`;
+    } catch {
+      message = "Не удалось проверить доступное количество комплектующих.";
+    }
+    setQuantityError(message);
+    setConfigurationMessage(message);
+    return false;
+  }
+
+  async function applyReplacement(targetComponentId: string, replacement: ComponentItem) {
+    const next = selectedComponents.map(item => item.id === targetComponentId ? replacement : item);
+    if (!await quantitiesFit(next)) return;
+    setSelectedComponents(current => current === selectedComponents ? next : current);
     setReplacementSuggestion(null);
     setConfigurationMessage(`Компонент заменён на «${replacement.manufacturer} ${replacement.model}».`);
   }
@@ -1489,11 +966,9 @@ function App() {
   function replacementTargets(rule: string) {
     const categoryByRule: Record<string, string[]> = {
       'cpu-motherboard': ['cpu', 'motherboard'], memory: ['ram', 'motherboard'],
-      // Replacing one repeated RAM item does not reduce its count in the build.
-      // These conflicts are solved either by changing the motherboard or by the
-      // dedicated quantity action displayed below.
+      // Replacing a model preserves its quantity. Offer a board or a quantity change.
       'memory-slots': ['motherboard'], 'memory-capacity': ['motherboard'],
-      'storage-m2': ['storage', 'motherboard'], 'storage-sata': ['storage', 'motherboard'],
+      'storage-m2': ['motherboard'], 'storage-sata': ['motherboard'],
       'gpu-pcie': ['gpu', 'motherboard'], 'case-motherboard': ['case', 'motherboard'],
       'psu-case': ['psu', 'case'], 'psu-case-length': ['psu', 'case'],
       'gpu-case': ['gpu', 'case'], 'cooler-case': ['cooling', 'case'],
@@ -1502,7 +977,7 @@ function App() {
       'gpu-power-connectors': ['psu'], 'gpu-recommended-power': ['psu'],
       'storage-case-bays': ['storage', 'case'],
     };
-    const concreteId = rule.startsWith('ram-form-factor-') ? rule.slice('ram-form-factor-'.length) : rule.startsWith('storage-pcie-') ? rule.slice('storage-pcie-'.length) : null;
+    const concreteId = rule.match(/^(?:ram-form-factor|storage-pcie|storage-interface)-(.+)$/)?.[1];
     const categories = concreteId ? [rule.startsWith('ram-') ? 'ram' : 'storage'] : categoryByRule[rule] ?? [];
     return [...new Map(selectedComponents
       .filter((item) => concreteId ? item.id === concreteId : categories.includes(item.categoryEntity?.slug ?? item.category))
@@ -1514,22 +989,28 @@ function App() {
     return item.categoryEntity?.name ?? labels[item.categoryEntity?.slug ?? item.category] ?? 'компонент';
   }
 
-  function ramQuantityReduction(finding: CompatibilityFinding) {
-    if (!['memory-slots', 'memory-capacity'].includes(finding.rule)) return null;
-    const ramItems = [...new Map(selectedComponents
-      .filter((item) => (item.categoryEntity?.slug ?? item.category) === 'ram')
-      .map((item) => [item.id, item])).values()];
-    if (ramItems.length !== 1) return null;
-    const item = ramItems[0];
-    const currentQuantity = selectedComponents.filter((selected) => selected.id === item.id).length;
-    const numbers = finding.rule === 'memory-slots'
-      ? finding.message.match(/модулей памяти:\s*(\d+).*?только\s*(\d+)/i)
-      : finding.message.match(/Общий объём памяти\s*(\d+)\s*ГБ.*?лимит.*?\s*(\d+)\s*ГБ/i);
-    if (!numbers) return null;
-    const currentValue = Number(numbers[1]);
-    const allowedValue = Number(numbers[2]);
-    const nextQuantity = Math.floor(currentQuantity * allowedValue / currentValue);
-    return nextQuantity >= 1 && nextQuantity < currentQuantity ? { item, nextQuantity } : null;
+  function quantityReductions(finding: CompatibilityFinding) {
+    if (compatibility?.selection !== selectedComponents) return [];
+    let limits: Record<string, number>;
+    if (finding.rule === 'memory-slots') {
+      limits = compatibility.ramLimits;
+    } else if (finding.rule === 'memory-capacity') {
+      limits = compatibility.ramCapacityLimits;
+    } else if (finding.rule === 'storage-m2' || finding.rule === 'storage-sata') {
+      const connector = finding.rule === 'storage-m2' ? 'M.2' : 'SATA';
+      limits = Object.fromEntries(Object.entries(compatibility.driveLimits)
+        .filter(([, limit]) => limit.connector === connector)
+        .map(([id, limit]) => [id, limit.max]));
+    } else {
+      return [];
+    }
+
+    const reductions: { item: ComponentItem; nextQuantity: number }[] = [];
+    for (const [id, nextQuantity] of Object.entries(limits)) {
+      const copies = selectedComponents.filter(item => item.id === id);
+      if (copies.length > nextQuantity) reductions.push({ item: copies[0], nextQuantity });
+    }
+    return reductions;
   }
 
   function clearCurrentBuild() {
@@ -1538,11 +1019,13 @@ function App() {
   }
 
   function setComponentQuantity(item: ComponentItem, quantity: number) {
-    const nextQuantity = Math.max(0, Math.min(10, Math.floor(quantity)));
+    const nextQuantity = Math.max(0, Math.floor(quantity));
     setSelectedComponents((current) => {
       const withoutItem = current.filter(
         (component) => component.id !== item.id,
       );
+      if (nextQuantity > current.length - withoutItem.length &&
+          (current !== selectedComponents || nextQuantity > quantityLimit(item))) return current;
       return nextQuantity
         ? [...withoutItem, ...Array.from({ length: nextQuantity }, () => item)]
         : withoutItem;
@@ -1829,6 +1312,10 @@ function App() {
       setCatalogDataError("Выберите CSV- или XLSX-файл.");
       return;
     }
+    if (!/\.(csv|xlsx)$/i.test(catalogDataFile.name) || !catalogDataFile.size || catalogDataFile.size > 5 * 1024 * 1024) {
+      setCatalogDataError("Выберите непустой CSV- или XLSX-файл размером до 5 МБ.");
+      return;
+    }
     if (!catalogDataSource.trim()) {
       setCatalogDataError("Укажите источник прайс-листа.");
       return;
@@ -1873,13 +1360,17 @@ function App() {
   async function loadCategories() {
     const response = await fetch("/api/v1/categories");
     if (!response.ok) throw new Error("Не удалось загрузить категории");
-    const data = (await response.json()) as Array<Category & { componentCount?: number }>;
+    const data = (await response.json()) as Category[];
     setCategories(data);
     setCategoryCounts(Object.fromEntries(data.map((category) => [category.id, category.componentCount ?? 0])));
   }
 
   async function loadComponents() {
     const requestId = ++catalogRequestRef.current;
+    if (priceRangeError) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -1888,8 +1379,8 @@ function App() {
       params.set("page", String(catalogPage));
       params.set("pageSize", String(catalogPageSize));
       params.set("includeSpecifications", "true");
-      if (minPrice !== "") params.set("minPrice", minPrice);
-      if (maxPrice !== "") params.set("maxPrice", maxPrice);
+      if (minPrice !== "") params.set("minPrice", String(decimal(minPrice)));
+      if (maxPrice !== "") params.set("maxPrice", String(decimal(maxPrice)));
       const nonEmptySpecificationFilters = Object.fromEntries(
         Object.entries(specificationFilters).filter(([, value]) => value.trim()),
       );
@@ -1898,8 +1389,13 @@ function App() {
       if (manufacturerFilters.length)
         params.set("manufacturers", manufacturerFilters.join("|"));
       params.set("sort", catalogSort);
-      const response = await fetch(`/api/v1/components?${params.toString()}`);
-      if (!response.ok) throw new Error("Не удалось загрузить каталог");
+      const response = await fetch(`/api/v1/components?${params}`);
+      if (!response.ok) {
+        const { message } = await response.json().catch(() => ({}));
+        if (requestId !== catalogRequestRef.current) return;
+        setError(Array.isArray(message) ? message.join(" ") : message || "Не удалось загрузить каталог.");
+        return;
+      }
       const body = (await response.json()) as ComponentItem[] | { items: ComponentItem[]; total: number };
       if (requestId !== catalogRequestRef.current) return;
       if (Array.isArray(body)) {
@@ -2098,6 +1594,7 @@ function App() {
   }, [manufacturerMenuOpen, catalogImportMenuOpen]);
 
   function openCreate() {
+    setComponentFormError("");
     setEditing(null);
     setForm({
       ...emptyForm,
@@ -2107,15 +1604,22 @@ function App() {
   }
 
   function openEdit(item: ComponentItem) {
+    setComponentFormError("");
     setEditing(item);
+    const values = readSpecifications(item);
+    const requiredValues: Record<string, string> = {};
+    for (const field of categories.find(c => c.id === item.categoryId)?.requiredSpecifications ?? []) {
+      if (values[field.key] != null) requiredValues[field.key] = String(values[field.key]);
+      delete values[field.key];
+    }
     setForm({
       categoryId: item.categoryId ?? item.categoryEntity?.id ?? "",
       manufacturer: item.manufacturer,
       model: item.model,
-      description: descriptionText(item.description),
+      description: item.description ?? "",
       price: item.price == null ? "" : String(item.price),
-      powerW: item.powerW == null ? "" : String(item.powerW),
-      specifications: formatSpecificationsForEdit(item),
+      requiredValues,
+      extras: extraRows(values, specificationLabels),
       imageUrl: item.imageUrl ?? "",
       imageUrls: getComponentImages(item).slice(1).join("\n"),
     });
@@ -2124,29 +1628,33 @@ function App() {
 
   async function saveComponent(event: FormEvent) {
     event.preventDefault();
+    if (!form.manufacturer.trim() || !form.model.trim()) {
+      setComponentFormError("Заполните производителя и модель.");
+      return;
+    }
+    const images = componentImageUrls(form.imageUrl, form.imageUrls);
+    if (!images.every(validHttpUrl)) {
+      setComponentFormError("Проверьте ссылки на изображения. Укажите по одной ссылке HTTP или HTTPS на строку, до 1000 символов каждая.");
+      return;
+    }
+    if (images.length > 12) {
+      setComponentFormError("Можно добавить не более 12 изображений вместе с основным.");
+      return;
+    }
+    const extras = extraValues(form.extras);
+    setComponentFormError("");
     setSaving(true);
     setError("");
+    const price = form.price === "" ? null : decimal(form.price);
     const payload = {
       categoryId: form.categoryId,
       manufacturer: form.manufacturer.trim(),
       model: form.model.trim(),
       description: form.description || null,
-      price: form.price === "" ? null : Number(form.price),
-      powerW:
-        categories.find((category) => category.id === form.categoryId)?.slug ===
-          "psu" && form.powerW !== ""
-          ? Number(form.powerW)
-          : null,
-      specifications: form.specifications || null,
+      ...(editing && price === editing.price ? {} : { price }),
+      specifications: JSON.stringify({ ...extras, ...Object.fromEntries(activeFields.map(f => [f.key, form.requiredValues[f.key]?.trim()])) }),
       imageUrl: form.imageUrl.trim() || null,
-      imageUrls: JSON.stringify([
-        ...new Set(
-          [
-            form.imageUrl.trim(),
-            ...form.imageUrls.split(/\r?\n/).map((url) => url.trim()),
-          ].filter((url) => /^https?:\/\//i.test(url)),
-        ),
-      ]),
+      imageUrls: JSON.stringify(images),
     };
     try {
       const response = await fetch(
@@ -2169,7 +1677,7 @@ function App() {
       await loadComponents();
       await loadCategories();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Ошибка сохранения");
+      setComponentFormError(e instanceof Error ? e.message : "Ошибка сохранения");
     } finally {
       setSaving(false);
     }
@@ -2446,7 +1954,7 @@ function App() {
             <label className="catalog-search">
               <Search size={18} />
               <input
-                name="catalog-search"
+                name="catalog-search" maxLength={4000}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Поиск по модели, производителю..."
@@ -2489,7 +1997,14 @@ function App() {
               <option value="price-asc">Сначала дешевле</option>
               <option value="price-desc">Сначала дороже</option>
             </select>
-            <div className="catalog-price-filter"><span>Цена, BYN</span><input name="minimum-price" aria-label="Минимальная цена" type="text" inputMode="decimal" placeholder="от" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} /><b>—</b><input name="maximum-price" aria-label="Максимальная цена" type="text" inputMode="decimal" placeholder="до" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} /></div>
+            <div className="catalog-price-filter">
+              <span>Цена, BYN</span>
+              <NumericInput name="minimum-price" aria-label="Минимальная цена" kind="price" placeholder="от"
+                value={minPrice} onChange={setMinPrice} aria-invalid={priceRangeError} />
+              <b>—</b>
+              <NumericInput name="maximum-price" aria-label="Максимальная цена" kind="price" placeholder="до"
+                value={maxPrice} onChange={setMaxPrice} aria-invalid={priceRangeError} />
+            </div>
           </div>
           {error && (
             <div className="catalog-error" role="alert">
@@ -2501,6 +2016,7 @@ function App() {
               {importMessage}
             </div>
           )}
+          {quantityError && <p className="catalog-error" role="alert">{quantityError}</p>}
           {(catalogEnrichmentBusy || openDbImportBusy) && onlinerProgress && (
             <div className="enrichment-progress" role="status">
               <div>
@@ -2535,7 +2051,9 @@ function App() {
               Сбросить фильтры <X size={15} />
             </button>
           </div>
-          {loading ? (
+          {priceRangeError ? (
+            <div className="catalog-error" role="alert">Минимальная цена не может быть больше максимальной.</div>
+          ) : loading ? (
             <div className="catalog-empty">Загружаем каталог…</div>
           ) : filteredComponents.length === 0 ? (
             <div className="catalog-empty">
@@ -2568,22 +2086,7 @@ function App() {
                   >
                     Назад
                   </button>
-                  <label className="catalog-page-input">
-                    <span className="sr-only">Номер страницы</span>
-                    <input
-                      aria-label="Номер страницы"
-                      type="number"
-                      min={1}
-                      max={catalogPageCount}
-                      step={1}
-                      value={catalogPage}
-                      onChange={(event) => {
-                        const page = event.currentTarget.valueAsNumber;
-                    if (Number.isFinite(page)) goToCatalogPage(page);
-                      }}
-                    />
-                    <span>из {catalogPageCount}</span>
-                  </label>
+                  <PageInput page={catalogPage} pages={catalogPageCount} onChange={goToCatalogPage} />
                   <button
                     type="button"
                     className="outline-button"
@@ -2595,155 +2098,33 @@ function App() {
                 </nav>
               )}
               <div className="component-grid" id="catalog-components">
-                {visibleComponents.map((item) => {
-                const images = getComponentImages(item);
-                const Icon = getComponentIcon(item);
-                const isSelected = selectedComponents.some(
-                  (selected) => selected.id === item.id,
-                );
-                const quantity = selectedComponents.filter(
-                  (selected) => selected.id === item.id,
-                ).length;
-                const canSetQuantity = multiQuantityCategories.has(item.category);
-                const specs = getSpecificationEntries(item).slice(0, 3);
-                return (
-                  <article className="component-card" key={item.id}>
-                    <button
-                      className="component-card-visual"
-                      type="button"
-                      onClick={() => {
-                        setDetailsImageIndex(0);
-                        setDetailsItem(item);
-                      }}
-                      aria-label={`Подробнее: ${item.manufacturer} ${item.model}`}
-                    >
-                      {getComponentPreviewImages(item)[0] ? (
-                        <img
-                          src={getComponentPreviewImages(item)[0]}
-                          alt={`${item.manufacturer} ${item.model}`}
-                          width="640"
-                          height="400"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <Icon size={42} strokeWidth={1.35} />
-                      )}
-                      {images.length > 1 && (
-                        <span className="card-image-count">
-                          <ImageIcon size={12} /> {images.length}
-                        </span>
-                      )}
-                    </button>
-                    <div className="component-card-body">
-                      <span className="component-category">
-                        {item.categoryEntity?.name ??
-                          categories.find((c) => c.id === item.categoryId)
-                            ?.name ??
-                          item.category}
-                      </span>
-                      <h3>
-                        {item.manufacturer} {item.model}
-                      </h3>
-                      {specs.length > 0 && (
-                        <div className="card-specs">
-                          {specs.map((entry, index) => (
-                            <span key={`${entry.label}-${index}`}>
-                              <b>{entry.label}:</b> {entry.value}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      <div className="component-card-bottom">
-                        <div className="component-price">
-                          {item.price != null ? (
-                            <>
-                              <strong>
-                                {Number(item.price).toLocaleString("ru-RU", {
-                                  maximumFractionDigits: 2,
-                                })}
-                              </strong>
-                              <span>BYN</span>
-                            </>
-                          ) : (
-                            <span>Цена не указана</span>
-                          )}
-                        </div>
-                        <div className="component-actions">
-                          <button
-                            type="button"
-                            title="Подробнее"
-                            aria-label="Подробнее"
-                            onClick={() => {
-                              setDetailsImageIndex(0);
-                              setDetailsItem(item);
-                            }}
-                          >
-                            <Search size={16} />
-                          </button>
-                          {canSetQuantity ? (
-                            <div className="catalog-component-quantity" aria-label={`Количество ${item.manufacturer} ${item.model}`}>
-                              {quantity > 0 && <>
-                                <button
-                                  type="button"
-                                  title="Уменьшить количество"
-                                  aria-label={`Уменьшить количество ${item.model}`}
-                                  onClick={() => setComponentQuantity(item, quantity - 1)}
-                                >
-                                  <Minus size={15} />
-                                </button>
-                                <output aria-label={`Выбрано: ${quantity}`}>×{quantity}</output>
-                              </>}
-                              <button
-                                type="button"
-                                title="Увеличить количество"
-                                aria-label={`Увеличить количество ${item.model}`}
-                                disabled={quantity >= 10}
-                                onClick={() => setComponentQuantity(item, quantity + 1)}
-                              >
-                                <Plus size={15} />
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              className={isSelected ? "component-selected" : ""}
-                              title={isSelected ? "Убрать из сборки" : "Добавить в сборку"}
-                              aria-label={isSelected ? "Убрать из сборки" : "Добавить в сборку"}
-                              onClick={() => toggleSelectedComponent(item)}
-                            >
-                              {isSelected ? <Minus size={16} /> : <Plus size={16} />}
-                            </button>
-                          )}
-                          {isAdmin && (
-                            <>
-                              <button
-                                type="button"
-                                title="Редактировать"
-                                aria-label="Редактировать"
-                                onClick={() => openEdit(item)}
-                              >
-                                <Pencil size={16} />
-                              </button>
-                              <button
-                                type="button"
-                                title="Удалить"
-                                aria-label="Удалить"
-                                onClick={() => void deleteComponent(item)}
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </article>
-                );
-                })}
+                {visibleComponents.map(item => (
+                  <CatalogCard
+                    key={item.id}
+                    item={item}
+                    category={categories.find(c => c.id === item.categoryId || c.slug === item.category)}
+                    quantity={selectedQuantities.get(item.id) ?? 0}
+                    onDetails={() => {
+                      setDetailsImageIndex(0);
+                      setDetailsItem(item);
+                    }}
+                    onToggle={() => toggleSelectedComponent(item)}
+                    admin={isAdmin ? {
+                      onEdit: () => openEdit(item),
+                      onDelete: () => void deleteComponent(item),
+                    } : undefined}
+                    controls={multiQuantityCategories.has(item.category) ? {
+                      showZero: needsBoardCapacity(item),
+                      limit: quantityLimit(item),
+                      hint: quantityHint(item),
+                      onChange: quantity => setComponentQuantity(item, quantity),
+                    } : undefined}
+                  />
+                ))}
               </div>
             </>
           )}
-          {catalogPageCount > 1 && (
+          {!priceRangeError && catalogPageCount > 1 && (
             <nav className="catalog-pagination" aria-label="Страницы каталога">
               <button
                 type="button"
@@ -2753,22 +2134,7 @@ function App() {
               >
                 Назад
               </button>
-              <label className="catalog-page-input">
-                <span className="sr-only">Номер страницы</span>
-                <input
-                  aria-label="Номер страницы"
-                  type="number"
-                  min={1}
-                  max={catalogPageCount}
-                  step={1}
-                  value={catalogPage}
-                  onChange={(event) => {
-                    const page = event.currentTarget.valueAsNumber;
-                    if (Number.isFinite(page)) goToCatalogPage(page, true);
-                  }}
-                />
-                <span>из {catalogPageCount}</span>
-              </label>
+              <PageInput page={catalogPage} pages={catalogPageCount} onChange={page => goToCatalogPage(page, true)} />
               <button
                 type="button"
                 className="outline-button"
@@ -2875,18 +2241,35 @@ function App() {
                       ) : (
                         <Info size={15} />
                       )}
-                      <span>{finding.message}</span>
+                      <span>{finding.message}{finding.count > 1 && <strong className="finding-count"> ×{finding.count}</strong>}</span>
                       {finding.level === 'error' && (() => {
-                        const targets = replacementTargets(finding.rule);
-                        const quantityReduction = ramQuantityReduction(finding);
-                        if (!targets.length && !quantityReduction) return null;
+                        const rules = finding.rules ?? [finding.rule];
+                        const targets = rules.flatMap(rule => replacementTargets(rule).map(item => ({ item, rule })));
+                        const reductions = quantityReductions(finding);
+                        if (!targets.length && !reductions.length) return null;
                         return (
                           <div className="replacement-tools">
                             {targets.length > 0 && <><span>Подобрать замену:</span>
-                              {targets.map((item) => <button key={item.id} type="button" onClick={() => void loadReplacementSuggestions(item.id, finding.rule)} disabled={replacementLoadingFor !== null}>{replacementCategoryLabel(item)}</button>)}</>}
-                            {quantityReduction && <button type="button" onClick={() => { setComponentQuantity(quantityReduction.item, quantityReduction.nextQuantity); setReplacementSuggestion(null); }}>Уменьшить количество до ×{quantityReduction.nextQuantity}</button>}
-                            {replacementLoadingFor && <small>Подбираем совместимые варианты…</small>}
-                            {replacementSuggestion?.rule === finding.rule && <div className="replacement-options">
+                              {targets.map(({ item, rule }) => (
+                                <button key={item.id} type="button" onClick={() => void loadReplacementSuggestions(item.id, rule)} disabled={replacementLoadingFor !== null}>
+                                  {targets.some(other => other.item.category === item.category && other.item.id !== item.id)
+                                    ? `${item.manufacturer} ${item.model}` : replacementCategoryLabel(item)}
+                                </button>
+                              ))}</>}
+                            {reductions.map(({ item, nextQuantity }) => (
+                              <button key={item.id} type="button" onClick={() => {
+                                setComponentQuantity(item, nextQuantity);
+                                setReplacementSuggestion(null);
+                              }}>
+                                {nextQuantity === 0
+                                  ? `Убрать из сборки «${item.manufacturer} ${item.model}»`
+                                  : reductions.length === 1
+                                    ? `Уменьшить количество до ×${nextQuantity}`
+                                    : `Уменьшить количество «${item.manufacturer} ${item.model}» до ×${nextQuantity}`}
+                              </button>
+                            ))}
+                            {targets.some(({ item }) => item.id === replacementLoadingFor) && <small>Подбираем совместимые варианты…</small>}
+                            {replacementSuggestion && rules.includes(replacementSuggestion.rule) && <div className="replacement-options">
                               {replacementSuggestion.message && <small>{replacementSuggestion.message}</small>}
                               {replacementSuggestion.candidates.map(({ component, improvement, priceDifferencePercent }) => (
                                 <div className="replacement-option" key={component.id}>
@@ -2963,11 +2346,12 @@ function App() {
                                   >
                                     <Minus size={12} />
                                   </button>
-                                  <output>×{quantity}</output>
+                                  {buildQuantity(item, quantity)}
                                   <button
                                     type="button"
                                     aria-label={`Увеличить количество ${item.model}`}
-                                    disabled={quantity >= 10}
+                                    title={quantityHint(item)}
+                                    disabled={quantity >= quantityLimit(item)}
                                     onClick={() =>
                                       setComponentQuantity(item, quantity + 1)
                                     }
@@ -3222,7 +2606,7 @@ function App() {
             <div className="admin-grid">
               <section>
                 <h3>Пользователи</h3>
-                <input className="admin-user-filter" name="admin-user-search" value={adminUserSearch} onChange={(event) => setAdminUserSearch(event.target.value)} placeholder="Поиск по имени или email" />
+                <input className="admin-user-filter" name="admin-user-search" maxLength={254} value={adminUserSearch} onChange={(event) => setAdminUserSearch(event.target.value)} placeholder="Поиск по имени или email" />
                 <div className="admin-list">
                   {adminUsers.filter((user) => `${user.displayName ?? ""} ${user.email}`.toLowerCase().includes(adminUserSearch.toLowerCase())).map((user) => (
                     <div className="admin-row" key={user.id}>
@@ -3325,7 +2709,7 @@ function App() {
                     <button
                       type="button"
                       className="text-button"
-                      onClick={() => void manageCategory("delete", category)}
+                      onClick={() => void deleteCategory(category)}
                     >
                       Удалить
                     </button>
@@ -3789,21 +3173,14 @@ function App() {
                   : `${Number(detailsItem.price).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} BYN`}
               </strong>
             </div>
-            {getComponentImages(detailsItem).length > 0 && (
+            {detailImages.length > 0 && (
               <div className="details-gallery">
                 <div className="details-gallery-main">
                   <img
-                    src={
-                      getComponentImages(detailsItem)[
-                        Math.min(
-                          detailsImageIndex,
-                          getComponentImages(detailsItem).length - 1,
-                        )
-                      ]
-                    }
+                    src={detailImages[Math.min(detailsImageIndex, detailImages.length - 1)]}
                     alt={`${detailsItem.manufacturer} ${detailsItem.model}, фото ${detailsImageIndex + 1}`}
                   />
-                  {getComponentImages(detailsItem).length > 1 && (
+                  {detailImages.length > 1 && (
                     <>
                       <button
                         type="button"
@@ -3812,10 +3189,7 @@ function App() {
                         onClick={() =>
                           setDetailsImageIndex(
                             (index) =>
-                              (index -
-                                1 +
-                                getComponentImages(detailsItem).length) %
-                              getComponentImages(detailsItem).length,
+                              (index - 1 + detailImages.length) % detailImages.length,
                           )
                         }
                       >
@@ -3828,8 +3202,7 @@ function App() {
                         onClick={() =>
                           setDetailsImageIndex(
                             (index) =>
-                              (index + 1) %
-                              getComponentImages(detailsItem).length,
+                              (index + 1) % detailImages.length,
                           )
                         }
                       >
@@ -3837,14 +3210,14 @@ function App() {
                       </button>
                       <span className="gallery-counter">
                         {detailsImageIndex + 1} /{" "}
-                        {getComponentImages(detailsItem).length}
+                        {detailImages.length}
                       </span>
                     </>
                   )}
                 </div>
-                {getComponentImages(detailsItem).length > 1 && (
+                {detailImages.length > 1 && (
                   <div className="details-gallery-thumbs">
-                    {getComponentImages(detailsItem).map((url, index) => (
+                    {detailImages.map((url, index) => (
                       <button
                         type="button"
                         key={url}
@@ -3858,6 +3231,12 @@ function App() {
                   </div>
                 )}
               </div>
+            )}
+            {detailsItem.description?.trim() && (
+              <section className="specification-group">
+                <h3>Описание</h3>
+                <p className="details-description">{detailsItem.description}</p>
+              </section>
             )}
             {detailsItem.manufacturerPartNumber && (
               <p className="details-source">
@@ -3883,10 +3262,10 @@ function App() {
                   : ""}
               </p>
             )}
-            {getPriceOffers(detailsItem).length > 0 && (
+            {detailOffers.length > 0 && (
               <section className="price-offers">
                 <h3>Предложения магазинов</h3>
-                {getPriceOffers(detailsItem).map((offer, index) => (
+                {detailOffers.map((offer, index) => (
                   <div
                     className="price-offer"
                     key={`${offer.shop}-${offer.price}-${index}`}
@@ -3919,15 +3298,9 @@ function App() {
                 )}
               </p>
             )}
-            {getSpecificationEntries(detailsItem).length === 0 &&
-              descriptionText(detailsItem.description) && (
-                <p className="details-description">
-                  {descriptionText(detailsItem.description)}
-                </p>
-              )}
-            {getSpecificationEntries(detailsItem).length ? (
+            {detailSpecs.length ? (
               <div className="specification-groups">
-                {groupSpecifications(getSpecificationEntries(detailsItem)).map(
+                {groupSpecifications(detailSpecs).map(
                   (group) => (
                     <section className="specification-group" key={group.title}>
                       <h3>{group.title}</h3>
@@ -3956,8 +3329,12 @@ function App() {
               <button
                 className="outline-button"
                 type="button"
+                title={needsBoardCapacity(detailsItem) ? quantityHint(detailsItem) : undefined}
+                disabled={needsBoardCapacity(detailsItem) && (selectedQuantities.get(detailsItem.id) ?? 0) >= quantityLimit(detailsItem)}
                 onClick={() => {
-                  toggleSelectedComponent(detailsItem);
+                  if (needsBoardCapacity(detailsItem)) {
+                    setComponentQuantity(detailsItem, (selectedQuantities.get(detailsItem.id) ?? 0) + 1);
+                  } else toggleSelectedComponent(detailsItem);
                   setDetailsItem(null);
                 }}
               >
@@ -4012,7 +3389,7 @@ function App() {
                 required
                 value={form.categoryId}
                 onChange={(e) =>
-                  setForm({ ...form, categoryId: e.target.value })
+                  setForm({ ...form, categoryId: e.target.value, requiredValues: {} })
                 }
               >
                 <option value="">Выберите категорию</option>
@@ -4045,32 +3422,34 @@ function App() {
                 />
               </label>
             </div>
+            {activeFields.length > 0 && <fieldset className="required-specifications">
+              <legend>Обязательные характеристики</legend>
+              <div className="modal-two-columns">
+                {activeFields.map(field => {
+                  const value = form.requiredValues[field.key] ?? "";
+                  const change = (next: string) => setForm({ ...form, requiredValues: { ...form.requiredValues, [field.key]: next } });
+                  const options = field.kind === "cooling" ? ["воздушное", "жидкостное"] : field.kind === "dimm" ? ["DIMM", "SO-DIMM"] : null;
+                  const kind = field.kind;
+                  return <label key={field.key}>{field.label}
+                    {options ? <select required value={value} onChange={e => change(e.target.value)}>
+                      <option value="">Выберите значение</option>{options.map(o => <option key={o}>{o}</option>)}
+                    </select> : kind === "count" || kind === "positiveCount" || kind === "positive" ? (
+                      <NumericInput required kind={kind} value={value} onChange={change} />
+                    ) : (
+                      <input required value={value} pattern=".*\S.*"
+                        placeholder={kind === 'driveInterface' ? 'SATA 3.0 или PCIe 4.0 x4' : undefined}
+                        onChange={e => change(e.target.value)} />
+                    )}
+                  </label>;
+                })}
+              </div>
+            </fieldset>}
             <div className="modal-two-columns">
               <label>
                 Цена, BYN
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.price}
-                  onChange={(e) => setForm({ ...form, price: e.target.value })}
-                />
+                <NumericInput name="component-price" kind="price" value={form.price}
+                  onChange={price => setForm({ ...form, price })} />
               </label>
-              {categories.find((category) => category.id === form.categoryId)
-                ?.slug === "psu" && (
-                <label>
-                  Мощность блока питания, Вт
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={form.powerW}
-                    onChange={(e) =>
-                      setForm({ ...form, powerW: e.target.value })
-                    }
-                  />
-                </label>
-              )}
             </div>
             <label>
               Описание
@@ -4082,21 +3461,9 @@ function App() {
                 }
               />
             </label>
-            <label>
-              Характеристики
-              <textarea
-                rows={6}
-                placeholder="Например: Сокет: AM5\nЯдра: 8\nПотоки: 16"
-                value={form.specifications}
-                onChange={(e) =>
-                  setForm({ ...form, specifications: e.target.value })
-                }
-              />
-              <small className="field-hint">
-                Указывай по одной характеристике на строку в формате «Название:
-                значение».
-              </small>
-            </label>
+            <AdditionalSpecifications rows={form.extras} category={formCategory?.slug ?? ""}
+              labels={specificationLabels} requiredFields={requiredFields}
+              onChange={extras => setForm({ ...form, extras })} />
             <label>
               Ссылка на изображение
               <input
@@ -4117,10 +3484,10 @@ function App() {
                 }
               />
               <small className="field-hint">
-                Добавляй по одной HTTPS-ссылке на строку. Они появятся в галерее
-                комплектующей.
+                По одной ссылке HTTP или HTTPS на строку. Всего до 12 изображений вместе с основным.
               </small>
             </label>
+            {componentFormError && <p className="catalog-error" role="alert">{componentFormError}</p>}
             <div className="modal-actions">
               <button
                 className="text-button"
@@ -4144,7 +3511,33 @@ function App() {
           </form>
         </div>
       )}
-      {categoryEditor && <div className="modal-backdrop"><form className="component-modal" onSubmit={saveCategoryEditor}><div className="modal-heading"><h2>{categoryEditor.category ? "Редактирование категории" : "Новая категория"}</h2><button className="modal-close" type="button" onClick={() => setCategoryEditor(null)}><X size={20} /></button></div><label>Название<input required value={categoryEditor.name} onChange={(e) => setCategoryEditor({ ...categoryEditor, name: e.target.value })} /></label><label>Системный код<input required disabled={Boolean(categoryEditor.category)} value={categoryEditor.slug} onChange={(e) => setCategoryEditor({ ...categoryEditor, slug: e.target.value })} /></label><label>Описание<textarea rows={3} value={categoryEditor.description} onChange={(e) => setCategoryEditor({ ...categoryEditor, description: e.target.value })} /></label><div className="modal-actions"><button className="text-button" type="button" onClick={() => setCategoryEditor(null)}>Отмена</button><button className="primary-button" type="submit">Сохранить</button></div></form></div>}
+      {categoryEditor && (
+        <div className="modal-backdrop">
+          <form className="component-modal" onSubmit={saveCategoryEditor}>
+            <div className="modal-heading">
+              <h2>{categoryEditor.category ? "Редактирование категории" : "Новая категория"}</h2>
+              <button className="modal-close" type="button" onClick={() => setCategoryEditor(null)}><X size={20} /></button>
+            </div>
+            <label>Название
+              <input required maxLength={100} value={categoryEditor.name}
+                onChange={e => setCategoryEditor({ ...categoryEditor, name: e.target.value, error: "" })} />
+            </label>
+            <label>Системный код
+              <input required maxLength={40} disabled={Boolean(categoryEditor.category)} value={categoryEditor.slug}
+                onChange={e => setCategoryEditor({ ...categoryEditor, slug: e.target.value, error: "" })} />
+            </label>
+            <label>Описание
+              <textarea rows={3} maxLength={500} value={categoryEditor.description}
+                onChange={e => setCategoryEditor({ ...categoryEditor, description: e.target.value })} />
+            </label>
+            {categoryEditor.error && <p className="catalog-error" role="alert">{categoryEditor.error}</p>}
+            <div className="modal-actions">
+              <button className="text-button" type="button" onClick={() => setCategoryEditor(null)}>Отмена</button>
+              <button className="primary-button" type="submit">Сохранить</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

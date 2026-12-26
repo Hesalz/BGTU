@@ -15,7 +15,7 @@ export class OnlinerPartNumbersService {
 
   async enrich() {
     this.cancelRequested = false;
-    const items = (await this.components.find({ where: { isArchived: false }, relations: { offers: true } }))
+    const items = (await this.components.find({ relations: { offers: true } }))
       .filter((item) => item.sourceName === 'Каталог Onliner')
       .map((item) => ({ item, url: item.offers.find((offer) => offer.sourceName === 'Каталог Onliner')?.url ?? null }))
       .filter(({ item, url }) => (!item.manufacturerPartNumber?.trim() || this.isOnlinerProductCode(item.manufacturerPartNumber)) && Boolean(url));
